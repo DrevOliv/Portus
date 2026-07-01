@@ -138,6 +138,17 @@ func (b *nmBackend) Connect(_ context.Context, ssid, password, iface string) err
 	return nil
 }
 
+func (b *nmBackend) SetManaged(_ context.Context, iface string, managed bool) error {
+	dev, err := b.deviceByIface(iface)
+	if err != nil {
+		return err
+	}
+	if err := dev.SetPropertyManaged(managed); err != nil {
+		return fmt.Errorf("setting %s managed=%v: %w", iface, managed, err)
+	}
+	return nil
+}
+
 // securityLabel maps NetworkManager's RSN/WPA flag bitmasks to a short label.
 func securityLabel(rsn, wpa gnm.Nm80211APSec) string {
 	switch {

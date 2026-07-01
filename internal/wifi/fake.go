@@ -9,6 +9,12 @@ type ConnectCall struct {
 	Iface    string
 }
 
+// ManagedCall records one SetManaged invocation.
+type ManagedCall struct {
+	Iface   string
+	Managed bool
+}
+
 // FakeBackend is the stand-in for the real NetworkManager backend. It touches
 // nothing: it returns canned data and records Connect calls. Used by the dev
 // server and unit tests so the whole app runs on macOS.
@@ -18,6 +24,7 @@ type FakeBackend struct {
 
 	ConnectErr   error         // if set, Connect returns it
 	ConnectCalls []ConnectCall // history of Connect calls
+	ManagedCalls []ManagedCall // history of SetManaged calls
 }
 
 // compile-time check that *FakeBackend satisfies Backend.
@@ -50,4 +57,9 @@ func (f *FakeBackend) Scan(_ context.Context, _ string) ([]Network, error) {
 func (f *FakeBackend) Connect(_ context.Context, ssid, password, iface string) error {
 	f.ConnectCalls = append(f.ConnectCalls, ConnectCall{SSID: ssid, Password: password, Iface: iface})
 	return f.ConnectErr
+}
+
+func (f *FakeBackend) SetManaged(_ context.Context, iface string, managed bool) error {
+	f.ManagedCalls = append(f.ManagedCalls, ManagedCall{Iface: iface, Managed: managed})
+	return nil
 }

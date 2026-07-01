@@ -10,7 +10,9 @@ import (
 	"syscall"
 	"time"
 
+	"portable-router/internal/apnet"
 	"portable-router/internal/config"
+	"portable-router/internal/sysops"
 	"portable-router/internal/wifi"
 )
 
@@ -42,7 +44,10 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
-	srv := New(log, store, wifiBackend)
+	// Real command runner + real NM backend + real /etc paths for the AP reconcile.
+	ap := apnet.NewManager(sysops.Exec{}, wifiBackend, apnet.DefaultPaths(), log)
+
+	srv := New(log, store, wifiBackend, ap)
 
 	httpServer := &http.Server{
 		Addr:    ":8080",

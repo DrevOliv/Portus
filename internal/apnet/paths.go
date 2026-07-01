@@ -19,7 +19,7 @@ type Paths struct {
 func DefaultPaths() Paths {
 	return Paths{
 		HostapdConf: "/etc/hostapd/hostapd.conf",
-		DnsmasqConf: "/etc/dnsmasq.d/travelrouter.conf",
+		DnsmasqConf: "/etc/dnsmasq.d/portable-router.conf",
 		NMUnmanaged: "/etc/NetworkManager/conf.d/unmanaged.conf",
 	}
 }
@@ -28,7 +28,7 @@ func DefaultPaths() Paths {
 func PathsUnder(dir string) Paths {
 	return Paths{
 		HostapdConf: filepath.Join(dir, "hostapd/hostapd.conf"),
-		DnsmasqConf: filepath.Join(dir, "dnsmasq.d/travelrouter.conf"),
+		DnsmasqConf: filepath.Join(dir, "dnsmasq.d/portable-router.conf"),
 		NMUnmanaged: filepath.Join(dir, "NetworkManager/conf.d/unmanaged.conf"),
 	}
 }

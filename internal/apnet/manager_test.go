@@ -1,0 +1,153 @@
+package apnet
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"strings"
+	"testing"
+
+	"portable-router/internal/config"
+	"portable-router/internal/sysops"
+)
+
+// slogDiscard returns a logger that throws output away, for quiet tests.
+func slogDiscard() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// fakeNM is a no-op NMController that records SetManaged calls.
+type fakeNM struct {
+	calls []struct {
+		iface   string
+		managed bool
+	}
+}
+
+func (f *fakeNM) SetManaged(_ context.Context, iface string, managed bool) error {
+	f.calls = append(f.calls, struct {
+		iface   string
+		managed bool
+	}{iface, managed})
+	return nil
+}
+
+func testWifi() config.Wifi {
+	return config.Wifi{
+		ApIface:    "wlan0",
+		ApSSID:     "MyPi",
+		ApPassword: "pipipipi",
+		Country:    "US",
+	}
+}
+
+func TestApplyAPRendersFilesAndConverges(t *testing.T) {
+	dir := t.TempDir()
+	fake := &sysops.FakeRunner{Result: sysops.Result{Success: true}}
+	m := NewManager(fake, &fakeNM{}, PathsUnder(dir), slogDiscard())
+
+	if err := m.ApplyAP(context.Background(), testWifi()); err != nil {
+		t.Fatalf("ApplyAP: %v", err)
+	}
+
+	// hostapd.conf should contain the SSID, passphrase, and country.
+	hostapd := readForTest(t, m.paths.HostapdConf)
+	for _, want := range []string{"ssid=MyPi", "wpa_passphrase=pipipipi", "country_code=US", "interface=wlan0"} {
+		if !strings.Contains(hostapd, want) {
+			t.Errorf("hostapd.conf missing %q\n---\n%s", want, hostapd)
+		}
+	}
+
+	// dnsmasq drop-in should serve DHCP on the AP interface.
+	dnsmasq := readForTest(t, m.paths.DnsmasqConf)
+	if !strings.Contains(dnsmasq, "interface=wlan0") || !strings.Contains(dnsmasq, "dhcp-range=") {
+		t.Errorf("dnsmasq config wrong:\n%s", dnsmasq)
+	}
+
+	// NM unmanaged drop-in should name the AP interface.
+	unmanaged := readForTest(t, m.paths.NMUnmanaged)
+	if !strings.Contains(unmanaged, "interface-name:wlan0") {
+		t.Errorf("unmanaged.conf wrong:\n%s", unmanaged)
+	}
+
+	// It should have restarted both services and checked they're active.
+	assertRan(t, fake, "systemctl restart hostapd")
+	assertRan(t, fake, "systemctl is-active hostapd")
+	assertRan(t, fake, "systemctl restart dnsmasq")
+}
+
+func TestApplyAPRollsBackWhenHostapdFails(t *testing.T) {
+	dir := t.TempDir()
+	m := NewManager(nil, &fakeNM{}, PathsUnder(dir), slogDiscard())
+
+	// Seed a known-good previous hostapd.conf.
+	if err := writeFile(m.paths.HostapdConf, "GOOD OLD CONFIG\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Runner that fails is-active for hostapd -> new config "won't come up".
+	m.run = &failingActiveRunner{}
+
+	err := m.ApplyAP(context.Background(), testWifi())
+	if err == nil {
+		t.Fatal("expected ApplyAP to fail when hostapd won't come up")
+	}
+	if got := readForTest(t, m.paths.HostapdConf); got != "GOOD OLD CONFIG\n" {
+		t.Errorf("expected rollback to old config, got:\n%s", got)
+	}
+}
+
+func TestReleaseAPFlushesIPAndReturnsToNM(t *testing.T) {
+	fake := &sysops.FakeRunner{Result: sysops.Result{Success: true}}
+	nm := &fakeNM{}
+	m := NewManager(fake, nm, PathsUnder(t.TempDir()), slogDiscard())
+
+	if err := m.ReleaseAP(context.Background(), "wlan0"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The stale AP static IP must be flushed...
+	assertRan(t, fake, "ip addr flush dev wlan0")
+	// ...and the interface handed back to NetworkManager.
+	if len(nm.calls) != 1 || nm.calls[0].iface != "wlan0" || !nm.calls[0].managed {
+		t.Errorf("expected SetManaged(wlan0, true), got %+v", nm.calls)
+	}
+}
+
+func TestApplyAPRequiresInterface(t *testing.T) {
+	m := NewManager(&sysops.FakeRunner{}, &fakeNM{}, PathsUnder(t.TempDir()), slogDiscard())
+	if err := m.ApplyAP(context.Background(), config.Wifi{}); err == nil {
+		t.Fatal("expected error when ApIface is empty")
+	}
+}
+
+// failingActiveRunner succeeds at everything except `systemctl is-active`, which
+// simulates a service that restarts but immediately dies.
+type failingActiveRunner struct{}
+
+func (failingActiveRunner) Run(_ context.Context, name string, args ...string) sysops.Result {
+	if name == "systemctl" && len(args) > 0 && args[0] == "is-active" {
+		return sysops.Result{Success: false, Stderr: "inactive"}
+	}
+	return sysops.Result{Success: true}
+}
+
+func readForTest(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+	return string(data)
+}
+
+func assertRan(t *testing.T, fake *sysops.FakeRunner, cmd string) {
+	t.Helper()
+	for _, c := range fake.Calls {
+		if strings.TrimSpace(c.Name+" "+strings.Join(c.Args, " ")) == cmd {
+			return
+		}
+	}
+	t.Errorf("expected command to run: %q", cmd)
+}

@@ -17,7 +17,9 @@ import (
 	"path/filepath"
 
 	"portable-router/internal/api"
+	"portable-router/internal/apnet"
 	"portable-router/internal/config"
+	"portable-router/internal/sysops"
 	"portable-router/internal/wifi"
 )
 
@@ -32,9 +34,20 @@ func main() {
 	}
 	log.Info("dev config file", "path", dataPath, "hint", "delete this file to re-run setup")
 
-	// The whole point: build the real server, but inject the fake wifi backend.
+	fakeWifi := wifi.NewFakeBackend()
+
+	// Fake AP manager: a runner that "succeeds" at every command, writing the
+	// rendered configs to a temp dir instead of /etc, and the same fake NM
+	// backend for the managed/unmanaged toggle. So ApplyAP runs its full logic on
+	// your Mac without touching the system.
+	etcDir := filepath.Join(os.TempDir(), "potable-router-etc")
+	fakeRunner := &sysops.FakeRunner{Result: sysops.Result{Success: true}}
+	ap := apnet.NewManager(fakeRunner, fakeWifi, apnet.PathsUnder(etcDir), log)
+	log.Info("dev AP config dir", "path", etcDir)
+
+	// The whole point: build the real server, but inject fakes.
 	// Everything downstream (routing, handlers, config) is the production code.
-	srv := api.New(log, store, wifi.NewFakeBackend())
+	srv := api.New(log, store, fakeWifi, ap)
 
 	addr := ":8080"
 	log.Info("dev server (fake NetworkManager) listening", "addr", addr)

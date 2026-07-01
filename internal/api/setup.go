@@ -117,7 +117,7 @@ func (s *Server) handleSetupSubmit() http.HandlerFunc {
 			return
 		}
 
-		if _, err := s.cfg.Update(func(c *config.Config) {
+		newCfg, err := s.cfg.Update(func(c *config.Config) {
 			c.Auth.PasswordHash = hash
 			c.Wifi.ApSSID = req.ApSSID
 			c.Wifi.ApPassword = req.ApPassword
@@ -125,12 +125,19 @@ func (s *Server) handleSetupSubmit() http.HandlerFunc {
 			c.Wifi.UpstreamIface = req.UpstreamIface
 			c.Wifi.Country = strings.ToUpper(req.Country)
 			c.SetupComplete = true
-		}); err != nil {
+		})
+		if err != nil {
 			respondError(w, http.StatusInternalServerError, "saving configuration failed")
 			return
 		}
 
-		// TODO(apply): config.Apply() renders hostapd/dnsmasq and reloads here.
+		// Bring the access point up from the saved config.
+		applyCtx, applyCancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer applyCancel()
+		if err := s.ap.ApplyAP(applyCtx, newCfg.Wifi); err != nil {
+			// Config is saved; report the AP problem but don't undo setup.
+			s.log.Error("bringing up AP during setup failed", "err", err)
+		}
 
 		// Optionally connect upstream now, if the wizard supplied credentials.
 		if req.UpstreamSSID != "" && req.UpstreamIface != "" {

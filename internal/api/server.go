@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"portable-router/internal/apnet"
 	"portable-router/internal/config"
 	"portable-router/internal/wifi"
 )
@@ -17,17 +18,19 @@ type Server struct {
 	router chi.Router
 	cfg    *config.Store
 	wifi   wifi.Backend
+	ap     *apnet.Manager
 }
 
-// New constructs the server and wires up all routes. The wifi backend and
-// config store are injected: production passes the real NetworkManager backend
-// + on-disk store, while dev/tests pass a *wifi.FakeBackend + a temp store.
-func New(log *slog.Logger, store *config.Store, wifiBackend wifi.Backend) *Server {
+// New constructs the server and wires up all routes. The wifi backend, AP
+// manager, and config store are injected: production passes the real
+// NetworkManager backend + real command runner, while dev/tests pass fakes.
+func New(log *slog.Logger, store *config.Store, wifiBackend wifi.Backend, ap *apnet.Manager) *Server {
 	s := &Server{
 		log:    log,
 		router: chi.NewRouter(),
 		cfg:    store,
 		wifi:   wifiBackend,
+		ap:     ap,
 	}
 	s.routes() // register everything once, at construction time
 	return s

@@ -105,6 +105,8 @@ In dev, delete the config file printed at startup to return to the wizard.
 | GET  | `/api/wifi/interfaces` | list wireless interfaces + AP capability |
 | GET  | `/api/wifi/scan`       | scan on the configured upstream interface |
 | POST | `/api/wifi/connect`    | join a network `{ssid, password}` (uses configured upstream interface) |
+| POST | `/api/wifi/ap/start`   | (re)apply the access point from config — renders hostapd/dnsmasq, restarts services |
+| POST | `/api/wifi/ap/stop`    | stop the access point |
 
 More endpoints (tailscale, drives, rsync, settings, auth/login) are being added
 incrementally.

@@ -26,8 +26,14 @@ func (s *Server) routes() {
 
 		r.Route("/wifi", func(r chi.Router) {
 			r.Get("/interfaces", s.handleWifiInterfaces())
+			r.Post("/roles", s.handleWifiSetRoles())
 			r.Get("/scan", s.handleWifiScan())
 			r.Post("/connect", s.handleWifiConnect())
+
+			r.Route("/ap", func(r chi.Router) {
+				r.Post("/start", s.handleAPStart())
+				r.Post("/stop", s.handleAPStop())
+			})
 		})
 	})
 }
