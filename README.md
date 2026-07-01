@@ -8,6 +8,8 @@ its own HTTP API + UI. Shipped as a flashable Pi image so a fresh Pi is
 ## Requirements
 
 - [Go](https://go.dev/dl/) 1.26+
+- [Node.js](https://nodejs.org/) 20+ and npm — only to *build* the web UI; the
+  compiled daemon has no Node dependency at runtime.
 - A Raspberry Pi only for *running* the daemon — you can build and test the
   whole thing on your Mac/PC (see below).
 
@@ -35,6 +37,7 @@ internal/api/          HTTP server: chi router, handlers, JSON responses
 internal/config/       desired-state config document + atomic store
 internal/sysops/       command runner (real Exec + FakeRunner for tests)
 internal/wifi/         Wi-Fi domain logic (scan, connect)
+web/                   single-page UI (React + Vite), embedded into the binary
 ```
 
 ## Running the dev server (no Raspberry Pi needed)
@@ -65,6 +68,31 @@ curl -s -X POST localhost:8080/api/wifi/connect \
 Press `Ctrl-C` to stop it.
 
 To simulate new commands, add a case to `devRunner.Run` in `cmd/dev/main.go`.
+
+## Web UI
+
+The daemon serves a single-page app (React + TypeScript + Vite + Tailwind,
+animated with motion) that covers first-boot setup, login, and the dashboard
+(internet, hotspot, Tailscale, sync, settings). It's compiled into `web/dist/`
+and **embedded into the Go binary** via `go:embed`, so there's nothing extra to
+deploy on the Pi.
+
+```bash
+make ui        # build the SPA into web/dist (this is what the binary embeds)
+make build     # builds the UI first, then the arm64 Pi binary
+```
+
+For live-reload frontend development, run the dev API and the Vite dev server
+together — Vite proxies `/api` to the daemon:
+
+```bash
+make run-dev   # terminal 1: API on :8080
+make ui-dev    # terminal 2: UI with hot reload on :5173
+```
+
+Full details (scripts, structure, how the embed works) are in
+[`web/README.md`](web/README.md). Note: until you run `make ui` at least once,
+the daemon serves a "web UI not built" hint at `/` — the API still works.
 
 ## Running the real (prod) daemon
 
@@ -100,6 +128,7 @@ In dev, delete the config file printed at startup to return to the wizard.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET  | `/api/health`          | liveness check |
+| GET  | `/api/status`          | authenticated dashboard snapshot: AP + upstream config, detected interfaces |
 | GET  | `/api/setup/status`    | wizard state: `setup_complete`, detected interfaces, default roles |
 | POST | `/api/setup/`          | finish setup `{admin_password, ap_ssid, ap_password, ap_iface, upstream_iface, country, upstream_ssid?, upstream_password?}` |
 | GET  | `/api/wifi/interfaces` | list wireless interfaces + AP capability |

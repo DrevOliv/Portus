@@ -34,6 +34,14 @@ go.work.sum
 # build artifacts
 /dist/
 
+# built web assets — embedded into the binary at build time (`make ui`).
+# Keep the directory (and its .gitkeep) so `go:embed all:dist` always compiles.
+/web/dist/*
+!/web/dist/.gitkeep
+
+# frontend deps
+/web/node_modules/
+
 # pi-gen staged artifacts
 deploy/pi-gen/stage-portable-router/01-portable-router/files/portable-router
 deploy/pi-gen/stage-portable-router/01-portable-router/files/portable-router.service

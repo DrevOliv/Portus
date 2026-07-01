@@ -11,21 +11,29 @@ import (
 	"portable-router/internal/wifi"
 )
 
-// setupGate restricts the API while the device is unconfigured. Until the setup
-// wizard completes, only the setup + detection endpoints are reachable;
-// everything else returns 403. After setup, requests pass through (the real
-// auth middleware is added in the auth phase).
-func (s *Server) setupGate(next http.Handler) http.Handler {
+// gate guards the API in two phases:
+//   - Before setup: only the setup + detection endpoints are reachable (403
+//     otherwise), open on the local network so the wizard is usable.
+//   - After setup: everything requires a valid login session (401 otherwise),
+//     except a few public endpoints (health, login, session, logout).
+func (s *Server) gate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.cfg.Get().SetupComplete {
+		path := r.URL.Path
+
+		if !s.cfg.Get().SetupComplete {
+			if allowedDuringSetup(path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			respondError(w, http.StatusForbidden, "device not set up yet; complete /api/setup first")
+			return
+		}
+
+		if isPublicPath(path) || s.authed(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if allowedDuringSetup(r.URL.Path) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		respondError(w, http.StatusForbidden, "device not set up yet; complete /api/setup first")
+		respondError(w, http.StatusUnauthorized, "authentication required")
 	})
 }
 
@@ -34,9 +42,22 @@ func allowedDuringSetup(path string) bool {
 	switch {
 	case path == "/api/health":
 		return true
+	case path == "/api/auth/session": // SPA's bootstrap probe (setup + auth state)
+		return true
 	case path == "/api/wifi/interfaces": // wizard needs the interface list
 		return true
 	case strings.HasPrefix(path, "/api/setup"):
+		return true
+	default:
+		return false
+	}
+}
+
+// isPublicPath lists endpoints reachable without a session after setup, so the
+// SPA can check auth state and log in.
+func isPublicPath(path string) bool {
+	switch path {
+	case "/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/session":
 		return true
 	default:
 		return false

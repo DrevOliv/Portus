@@ -14,10 +14,18 @@ func (s *Server) routes() {
 	s.router.Use(middleware.Recoverer) // turn a handler panic into a 500 instead of a crash
 
 	s.router.Route("/api", func(r chi.Router) {
-		// Gate the whole API: before setup, only whitelisted paths are reachable.
-		r.Use(s.setupGate)
+		// Gate the whole API: before setup only the wizard is reachable; after
+		// setup everything needs a login session (bar a few public endpoints).
+		r.Use(s.gate)
 
 		r.Get("/health", s.handleHealth())
+		r.Get("/status", s.handleStatus()) // authenticated dashboard snapshot
+
+		r.Route("/auth", func(r chi.Router) {
+			r.Post("/login", s.handleLogin())
+			r.Post("/logout", s.handleLogout())
+			r.Get("/session", s.handleSession())
+		})
 
 		r.Route("/setup", func(r chi.Router) {
 			r.Get("/status", s.handleSetupStatus())
@@ -46,6 +54,10 @@ func (s *Server) routes() {
 			r.Post("/accept-routes", s.handleTailscaleAcceptRoutes())
 		})
 	})
+
+	// Everything not under /api is the single-page app (served from the embedded
+	// build, with an index.html fallback for client-side routes).
+	s.router.Handle("/*", s.spaHandler())
 }
 
 // handleHealth reports that the daemon is up. Returning the http.HandlerFunc

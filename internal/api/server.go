@@ -3,15 +3,20 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"portable-router/internal/apnet"
+	"portable-router/internal/auth"
 	"portable-router/internal/config"
 	"portable-router/internal/system"
 	"portable-router/internal/tailscale"
 	"portable-router/internal/wifi"
 )
+
+// sessionTTL is how long a login stays valid.
+const sessionTTL = 24 * time.Hour
 
 // Server holds the shared dependencies of the HTTP service. Handlers are
 // methods on *Server, so they reach these without package-level globals.
@@ -23,6 +28,9 @@ type Server struct {
 	ap        *apnet.Manager
 	system    *system.Service
 	tailscale tailscale.Backend
+
+	sessions     *auth.SessionManager
+	secureCookie bool // set the Secure flag on the session cookie (HTTPS only)
 }
 
 // New constructs the server and wires up all routes. The dependencies are
@@ -36,6 +44,9 @@ func New(log *slog.Logger, store *config.Store, wifiBackend wifi.Backend, ap *ap
 		ap:        ap,
 		system:    sys,
 		tailscale: ts,
+		sessions:  auth.NewSessionManager(sessionTTL),
+		// LAN-only HTTP for now; flip on when served over HTTPS.
+		secureCookie: false,
 	}
 	s.routes() // register everything once, at construction time
 	return s
