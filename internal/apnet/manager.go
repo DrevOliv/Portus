@@ -88,6 +88,17 @@ func (m *Manager) ApplyAP(ctx context.Context, w config.Wifi) error {
 	return nil
 }
 
+// Reconcile applies the desired state at boot: if setup is complete, it brings
+// the access point up from the stored config, so a reboot restores the AP with
+// no user action. A no-op before setup. Safe to call anytime.
+func (m *Manager) Reconcile(ctx context.Context, cfg config.Config) error {
+	if !cfg.SetupComplete {
+		m.log.Info("setup not complete; skipping AP reconcile")
+		return nil
+	}
+	return m.ApplyAP(ctx, cfg.Wifi)
+}
+
 // ReleaseAP undoes ApplyAP's interface changes for iface, for when an interface
 // stops being the AP. It flushes the static AP address we added (otherwise it
 // lingers after NM takes over) and hands the interface back to NetworkManager so

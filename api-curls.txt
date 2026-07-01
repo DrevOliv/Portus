@@ -1,0 +1,108 @@
+Portable Router API — curl commands
+===================================
+
+Set the host to your Pi first (paste this in your shell):
+
+    HOST=http://raspberrypi.local:8080
+    # HOST=http://192.168.1.50:8080     # or the Pi's IP
+
+Before setup is complete the API is GATED: only /api/health, /api/setup/*, and
+/api/wifi/interfaces work; everything else returns 403 until you POST /api/setup/.
+
+Tip: pipe to `jq` for pretty JSON, e.g.  curl -s "http://192.168.2.2:8080/api/wifi/scan" | jq
+
+
+-------------------------------------------------
+Always available
+-------------------------------------------------
+
+# Health check
+curl -s "http://192.168.2.2:8080/api/health"
+
+
+-------------------------------------------------
+Setup wizard (available before setup completes)
+-------------------------------------------------
+
+# Setup status — wizard state, detected interfaces, default roles
+curl -s "http://192.168.2.2:8080/api/setup/status"
+
+# List wireless interfaces + AP capability
+curl -s "http://192.168.2.2:8080/api/wifi/interfaces"
+
+# Complete setup (sets admin password, AP, roles, country).
+# upstream_ssid/password are optional — join an upstream wifi during setup.
+curl -s -X POST "http://192.168.2.2:8080/api/setup/" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "admin_password": "supersecret",
+    "ap_ssid": "PotableRouter",
+    "ap_password": "changeme123",
+    "ap_iface": "wlan0",
+    "upstream_iface": "wlan1",
+    "country": "SE",
+    "upstream_ssid": "",
+    "upstream_password": ""
+  }'
+
+
+-------------------------------------------------
+Wi-Fi (available AFTER setup)
+-------------------------------------------------
+
+# Scan the configured upstream interface for networks
+curl -s "http://192.168.2.2:8080/api/wifi/scan"
+
+# Connect the upstream interface to a network
+curl -s -X POST "http://192.168.2.2:8080/api/wifi/connect" \
+  -H 'Content-Type: application/json' \
+  -d '{"ssid": "SomeNetwork", "password": "networkpassword"}'
+
+# Change interface roles (re-applies the AP). ap_iface and upstream_iface must differ.
+curl -s -X POST "http://192.168.2.2:8080/api/wifi/roles" \
+  -H 'Content-Type: application/json' \
+  -d '{"ap_iface": "wlan1", "upstream_iface": "wlan0"}'
+
+
+-------------------------------------------------
+Access point control (available AFTER setup)
+-------------------------------------------------
+
+# (Re)apply / start the access point from current config
+curl -s -X POST "http://192.168.2.2:8080/api/wifi/ap/start"
+
+# Stop the access point
+curl -s -X POST "http://192.168.2.2:8080/api/wifi/ap/stop"
+
+
+-------------------------------------------------
+Tailscale (available AFTER setup; needs tailscaled installed + logged in)
+-------------------------------------------------
+
+# Status: online state, current exit node, available exit nodes, auth_url if login pending
+curl -s "http://192.168.2.2:8080/api/tailscale/status"
+
+# Log in: starts interactive login, returns {"auth_url": "..."} to open in a browser
+curl -s -X POST "http://192.168.2.2:8080/api/tailscale/login"
+
+# Log out (back to NeedsLogin)
+curl -s -X POST "http://192.168.2.2:8080/api/tailscale/logout"
+
+# Connect / disconnect
+curl -s -X POST "http://192.168.2.2:8080/api/tailscale/up"
+curl -s -X POST "http://192.168.2.2:8080/api/tailscale/down"
+
+# Set the exit node by its Tailscale IP (get IPs from /status). Empty ip clears it.
+curl -s -X POST "http://192.168.2.2:8080/api/tailscale/exit-node" \
+  -H 'Content-Type: application/json' \
+  -d '{"ip": "100.64.0.1"}'
+
+# Clear the exit node
+curl -s -X POST "http://192.168.2.2:8080/api/tailscale/exit-node" \
+  -H 'Content-Type: application/json' \
+  -d '{"ip": ""}'
+
+# Toggle accepting subnet routes advertised by peers
+curl -s -X POST "http://192.168.2.2:8080/api/tailscale/accept-routes" \
+  -H 'Content-Type: application/json' \
+  -d '{"enabled": true}'

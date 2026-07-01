@@ -3,10 +3,11 @@ package sysops
 import "context"
 
 // Call records a single invocation the FakeRunner received, so tests can assert
-// exactly which command (and arguments) the code under test tried to run.
+// exactly which command (and arguments, and stdin) the code under test ran.
 type Call struct {
-	Name string
-	Args []string
+	Name  string
+	Args  []string
+	Stdin string
 }
 
 // FakeRunner is a test/dev stand-in for Exec. It never touches the system: it
@@ -33,8 +34,13 @@ var _ Runner = (*FakeRunner)(nil)
 
 // Run records the call and returns the configured Result. A pointer receiver is
 // used so appends to Calls are visible to the test that holds the FakeRunner.
-func (f *FakeRunner) Run(_ context.Context, name string, args ...string) Result {
-	f.Calls = append(f.Calls, Call{Name: name, Args: args})
+func (f *FakeRunner) Run(ctx context.Context, name string, args ...string) Result {
+	return f.RunInput(ctx, "", name, args...)
+}
+
+// RunInput records the call (including stdin) and returns the configured Result.
+func (f *FakeRunner) RunInput(_ context.Context, stdin, name string, args ...string) Result {
+	f.Calls = append(f.Calls, Call{Name: name, Args: args, Stdin: stdin})
 
 	res := f.Result
 	if specific, ok := f.ResultFor[name]; ok {

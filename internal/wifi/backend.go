@@ -38,6 +38,9 @@ type Backend interface {
 	// an interface to hostapd; true to give it back. Takes effect immediately but
 	// is not persistent (pair it with the unmanaged.conf keyfile for that).
 	SetManaged(ctx context.Context, iface string, managed bool) error
+	// EnsureWirelessEnabled turns on NetworkManager's soft WiFi switch if it's
+	// off. Called at boot so wifi devices are available to scan/connect.
+	EnsureWirelessEnabled(ctx context.Context) error
 }
 
 // PickRoles chooses default role assignments from the detected interfaces, used

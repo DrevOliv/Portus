@@ -126,11 +126,15 @@ func TestApplyAPRequiresInterface(t *testing.T) {
 // simulates a service that restarts but immediately dies.
 type failingActiveRunner struct{}
 
-func (failingActiveRunner) Run(_ context.Context, name string, args ...string) sysops.Result {
+func (r failingActiveRunner) Run(_ context.Context, name string, args ...string) sysops.Result {
 	if name == "systemctl" && len(args) > 0 && args[0] == "is-active" {
 		return sysops.Result{Success: false, Stderr: "inactive"}
 	}
 	return sysops.Result{Success: true}
+}
+
+func (r failingActiveRunner) RunInput(ctx context.Context, _ string, name string, args ...string) sysops.Result {
+	return r.Run(ctx, name, args...)
 }
 
 func readForTest(t *testing.T, path string) string {

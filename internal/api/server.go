@@ -8,29 +8,34 @@ import (
 
 	"portable-router/internal/apnet"
 	"portable-router/internal/config"
+	"portable-router/internal/system"
+	"portable-router/internal/tailscale"
 	"portable-router/internal/wifi"
 )
 
 // Server holds the shared dependencies of the HTTP service. Handlers are
 // methods on *Server, so they reach these without package-level globals.
 type Server struct {
-	log    *slog.Logger
-	router chi.Router
-	cfg    *config.Store
-	wifi   wifi.Backend
-	ap     *apnet.Manager
+	log       *slog.Logger
+	router    chi.Router
+	cfg       *config.Store
+	wifi      wifi.Backend
+	ap        *apnet.Manager
+	system    *system.Service
+	tailscale tailscale.Backend
 }
 
-// New constructs the server and wires up all routes. The wifi backend, AP
-// manager, and config store are injected: production passes the real
-// NetworkManager backend + real command runner, while dev/tests pass fakes.
-func New(log *slog.Logger, store *config.Store, wifiBackend wifi.Backend, ap *apnet.Manager) *Server {
+// New constructs the server and wires up all routes. The dependencies are
+// injected: production passes real implementations, dev/tests pass fakes.
+func New(log *slog.Logger, store *config.Store, wifiBackend wifi.Backend, ap *apnet.Manager, sys *system.Service, ts tailscale.Backend) *Server {
 	s := &Server{
-		log:    log,
-		router: chi.NewRouter(),
-		cfg:    store,
-		wifi:   wifiBackend,
-		ap:     ap,
+		log:       log,
+		router:    chi.NewRouter(),
+		cfg:       store,
+		wifi:      wifiBackend,
+		ap:        ap,
+		system:    sys,
+		tailscale: ts,
 	}
 	s.routes() // register everything once, at construction time
 	return s

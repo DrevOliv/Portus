@@ -131,6 +131,14 @@ func (s *Server) handleSetupSubmit() http.HandlerFunc {
 			return
 		}
 
+		// Set the system admin password to match the web password (we have the
+		// plaintext here; only the hash is stored). Non-fatal.
+		pwCtx, pwCancel := context.WithTimeout(r.Context(), 15*time.Second)
+		if err := s.system.SetLoginPassword(pwCtx, req.AdminPassword); err != nil {
+			s.log.Error("setting system admin password failed", "err", err)
+		}
+		pwCancel()
+
 		// Bring the access point up from the saved config.
 		applyCtx, applyCancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer applyCancel()

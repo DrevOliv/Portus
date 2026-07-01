@@ -63,3 +63,7 @@ func (f *FakeBackend) SetManaged(_ context.Context, iface string, managed bool) 
 	f.ManagedCalls = append(f.ManagedCalls, ManagedCall{Iface: iface, Managed: managed})
 	return nil
 }
+
+func (f *FakeBackend) EnsureWirelessEnabled(_ context.Context) error {
+	return nil
+}

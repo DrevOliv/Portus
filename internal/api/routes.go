@@ -35,6 +35,16 @@ func (s *Server) routes() {
 				r.Post("/stop", s.handleAPStop())
 			})
 		})
+
+		r.Route("/tailscale", func(r chi.Router) {
+			r.Get("/status", s.handleTailscaleStatus())
+			r.Post("/login", s.handleTailscaleLogin())
+			r.Post("/logout", s.handleTailscaleLogout())
+			r.Post("/up", s.handleTailscaleRunning(true))
+			r.Post("/down", s.handleTailscaleRunning(false))
+			r.Post("/exit-node", s.handleTailscaleExitNode())
+			r.Post("/accept-routes", s.handleTailscaleAcceptRoutes())
+		})
 	})
 }
 

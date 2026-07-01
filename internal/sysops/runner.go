@@ -28,6 +28,9 @@ type Result struct {
 // real system tools (nmcli, systemctl, ...) don't exist.
 type Runner interface {
 	Run(ctx context.Context, name string, args ...string) Result
+	// RunInput is like Run but feeds stdin to the command — needed for tools
+	// like chpasswd that read from standard input.
+	RunInput(ctx context.Context, stdin, name string, args ...string) Result
 }
 
 // Exec is the real Runner, backed by os/exec. It is the implementation used on
@@ -47,8 +50,17 @@ var _ Runner = Exec{}
 // surface. The ctx bounds the command: if it is cancelled or times out, the
 // process is killed.
 func (Exec) Run(ctx context.Context, name string, args ...string) Result {
+	return Exec{}.RunInput(ctx, "", name, args...)
+}
+
+// RunInput executes name with args, feeding stdin to the command's standard
+// input, and returns the captured Result.
+func (Exec) RunInput(ctx context.Context, stdin, name string, args ...string) Result {
 	cmd := exec.CommandContext(ctx, name, args...)
 
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

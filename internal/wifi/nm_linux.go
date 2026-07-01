@@ -5,6 +5,7 @@ package wifi
 import (
 	"context"
 	"fmt"
+	"time"
 
 	gnm "github.com/Wifx/gonetworkmanager/v2"
 )
@@ -43,6 +44,23 @@ func (b *nmBackend) wirelessDevices() ([]gnm.Device, error) {
 	return wifi, nil
 }
 
+// EnsureWirelessEnabled turns NetworkManager's soft WiFi switch on if it's off.
+// While it's off, wifi devices are "unavailable" (down) and can't scan/connect.
+// Called once at boot as part of bringing the system to its desired state, so
+// we never depend on someone having run `nmcli radio wifi on`.
+func (b *nmBackend) EnsureWirelessEnabled(_ context.Context) error {
+	on, err := b.nm.GetPropertyWirelessEnabled()
+	if err != nil {
+		return fmt.Errorf("reading wireless-enabled state: %w", err)
+	}
+	if !on {
+		if err := b.nm.SetPropertyWirelessEnabled(true); err != nil {
+			return fmt.Errorf("enabling wifi: %w", err)
+		}
+	}
+	return nil
+}
+
 // deviceByIface finds the Wi-Fi device with the given interface name.
 func (b *nmBackend) deviceByIface(iface string) (gnm.Device, error) {
 	devs, err := b.wirelessDevices()
@@ -79,7 +97,7 @@ func (b *nmBackend) Interfaces(_ context.Context) ([]Interface, error) {
 	return ifaces, nil
 }
 
-func (b *nmBackend) Scan(_ context.Context, iface string) ([]Network, error) {
+func (b *nmBackend) Scan(ctx context.Context, iface string) ([]Network, error) {
 	dev, err := b.deviceByIface(iface)
 	if err != nil {
 		return nil, err
@@ -88,7 +106,13 @@ func (b *nmBackend) Scan(_ context.Context, iface string) ([]Network, error) {
 	if err != nil {
 		return nil, err
 	}
-	_ = w.RequestScan() // best effort; fall back to cached results either way
+
+	// RequestScan is asynchronous. If we read the access points immediately we
+	// get the stale (possibly empty) cache, so trigger a scan and then wait for
+	// the LastScan timestamp to advance before reading the results.
+	before, _ := w.GetPropertyLastScan()
+	_ = w.RequestScan() // may be rate-limited/already scanning; wait either way
+	waitForScan(ctx, w, before)
 
 	aps, err := w.GetAccessPoints()
 	if err != nil {
@@ -147,6 +171,30 @@ func (b *nmBackend) SetManaged(_ context.Context, iface string, managed bool) er
 		return fmt.Errorf("setting %s managed=%v: %w", iface, managed, err)
 	}
 	return nil
+}
+
+// waitForScan blocks until the device reports a newer LastScan than before, or
+// until the context/an internal safety deadline fires. LastScan is a
+// CLOCK_BOOTTIME timestamp in ms (or -1 if never scanned), so any change means a
+// fresh scan completed and the access-point list is populated.
+func waitForScan(ctx context.Context, w gnm.DeviceWireless, before int64) {
+	// Cap the wait at 8s, but also honour the caller's ctx (whichever is sooner).
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	ticker := time.NewTicker(300 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if last, err := w.GetPropertyLastScan(); err == nil && last != before {
+				return
+			}
+		}
+	}
 }
 
 // securityLabel maps NetworkManager's RSN/WPA flag bitmasks to a short label.
