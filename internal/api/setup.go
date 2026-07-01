@@ -1,0 +1,167 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"portable-router/internal/auth"
+	"portable-router/internal/config"
+	"portable-router/internal/wifi"
+)
+
+// setupGate restricts the API while the device is unconfigured. Until the setup
+// wizard completes, only the setup + detection endpoints are reachable;
+// everything else returns 403. After setup, requests pass through (the real
+// auth middleware is added in the auth phase).
+func (s *Server) setupGate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.Get().SetupComplete {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if allowedDuringSetup(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		respondError(w, http.StatusForbidden, "device not set up yet; complete /api/setup first")
+	})
+}
+
+// allowedDuringSetup is the whitelist of paths reachable before setup completes.
+func allowedDuringSetup(path string) bool {
+	switch {
+	case path == "/api/health":
+		return true
+	case path == "/api/wifi/interfaces": // wizard needs the interface list
+		return true
+	case strings.HasPrefix(path, "/api/setup"):
+		return true
+	default:
+		return false
+	}
+}
+
+// setupStatusResponse tells the SPA whether to show the wizard, and gives it the
+// detected interfaces plus the recommended default role assignment to pre-fill.
+type setupStatusResponse struct {
+	SetupComplete bool             `json:"setup_complete"`
+	Interfaces    []wifi.Interface `json:"interfaces"`
+	Defaults      setupDefaults    `json:"defaults"`
+}
+
+type setupDefaults struct {
+	ApIface       string `json:"ap_iface"`
+	UpstreamIface string `json:"upstream_iface"`
+}
+
+// handleSetupStatus: GET /api/setup/status
+func (s *Server) handleSetupStatus() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+
+		resp := setupStatusResponse{SetupComplete: s.cfg.Get().SetupComplete}
+
+		// Interface detection can fail (e.g. no iw); that shouldn't break the
+		// status call, so log and return an empty list.
+		if ifaces, err := s.wifi.Interfaces(ctx); err != nil {
+			s.log.Warn("interface detection failed during setup status", "err", err)
+		} else {
+			ap, upstream := wifi.PickRoles(ifaces)
+			resp.Interfaces = ifaces
+			resp.Defaults = setupDefaults{ApIface: ap, UpstreamIface: upstream}
+		}
+
+		respondJSON(w, http.StatusOK, resp)
+	}
+}
+
+// setupRequest is the body of POST /api/setup — everything the wizard collects.
+type setupRequest struct {
+	AdminPassword string `json:"admin_password"`
+	ApSSID        string `json:"ap_ssid"`
+	ApPassword    string `json:"ap_password"`
+	ApIface       string `json:"ap_iface"`
+	UpstreamIface string `json:"upstream_iface"` // "" = ethernet upstream
+	Country       string `json:"country"`
+
+	// Optional: join an upstream wifi network as part of setup.
+	UpstreamSSID     string `json:"upstream_ssid"`
+	UpstreamPassword string `json:"upstream_password"`
+}
+
+// handleSetupSubmit: POST /api/setup — validate, persist, mark complete.
+func (s *Server) handleSetupSubmit() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// Refuse to re-run setup once done: after that it's an authenticated op.
+		if s.cfg.Get().SetupComplete {
+			respondError(w, http.StatusConflict, "device is already set up")
+			return
+		}
+
+		var req setupRequest
+		if err := decodeJSON(r, &req); err != nil {
+			respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if msg := validateSetup(req); msg != "" {
+			respondError(w, http.StatusBadRequest, msg)
+			return
+		}
+
+		hash, err := auth.Hash(req.AdminPassword)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, "hashing password failed")
+			return
+		}
+
+		if _, err := s.cfg.Update(func(c *config.Config) {
+			c.Auth.PasswordHash = hash
+			c.Wifi.ApSSID = req.ApSSID
+			c.Wifi.ApPassword = req.ApPassword
+			c.Wifi.ApIface = req.ApIface
+			c.Wifi.UpstreamIface = req.UpstreamIface
+			c.Wifi.Country = strings.ToUpper(req.Country)
+			c.SetupComplete = true
+		}); err != nil {
+			respondError(w, http.StatusInternalServerError, "saving configuration failed")
+			return
+		}
+
+		// TODO(apply): config.Apply() renders hostapd/dnsmasq and reloads here.
+
+		// Optionally connect upstream now, if the wizard supplied credentials.
+		if req.UpstreamSSID != "" && req.UpstreamIface != "" {
+			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+			defer cancel()
+			if err := s.wifi.Connect(ctx, req.UpstreamSSID, req.UpstreamPassword, req.UpstreamIface); err != nil {
+				// Setup still succeeded; report the upstream issue non-fatally.
+				s.log.Warn("upstream connect during setup failed", "err", err)
+			}
+		}
+
+		s.log.Info("setup complete", "ap_iface", req.ApIface, "upstream_iface", req.UpstreamIface)
+		respondJSON(w, http.StatusOK, map[string]bool{"setup_complete": true})
+	}
+}
+
+// validateSetup returns a human-readable error message, or "" if the request is
+// valid. Kept separate so it's easy to unit-test.
+func validateSetup(req setupRequest) string {
+	switch {
+	case len(req.AdminPassword) < 8:
+		return "admin_password must be at least 8 characters"
+	case req.ApSSID == "":
+		return "ap_ssid is required"
+	case len(req.ApPassword) < 8:
+		return "ap_password must be at least 8 characters (WPA2 minimum)"
+	case req.ApIface == "":
+		return "ap_iface is required"
+	case len(req.Country) != 2:
+		return "country must be a 2-letter code (e.g. US)"
+	default:
+		return ""
+	}
+}

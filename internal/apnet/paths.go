@@ -1,0 +1,34 @@
+// Package apnet brings up the access point: it renders the concrete service
+// configs (hostapd, dnsmasq, NetworkManager-unmanaged) from the desired-state
+// config and converges the services idempotently. This is the reconcile step —
+// safe to re-run on every boot or config change.
+package apnet
+
+import "path/filepath"
+
+// Paths is where the rendered config files are written. In production these are
+// the real /etc locations; tests and the dev server point them at a temp dir so
+// nothing touches the host.
+type Paths struct {
+	HostapdConf string // hostapd's config
+	DnsmasqConf string // dnsmasq drop-in for the AP's DHCP range
+	NMUnmanaged string // NetworkManager drop-in marking the AP iface unmanaged
+}
+
+// DefaultPaths returns the real on-Pi locations.
+func DefaultPaths() Paths {
+	return Paths{
+		HostapdConf: "/etc/hostapd/hostapd.conf",
+		DnsmasqConf: "/etc/dnsmasq.d/travelrouter.conf",
+		NMUnmanaged: "/etc/NetworkManager/conf.d/unmanaged.conf",
+	}
+}
+
+// PathsUnder roots all the config files under dir, for dev/tests.
+func PathsUnder(dir string) Paths {
+	return Paths{
+		HostapdConf: filepath.Join(dir, "hostapd/hostapd.conf"),
+		DnsmasqConf: filepath.Join(dir, "dnsmasq.d/travelrouter.conf"),
+		NMUnmanaged: filepath.Join(dir, "NetworkManager/conf.d/unmanaged.conf"),
+	}
+}

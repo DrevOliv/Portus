@@ -1,0 +1,54 @@
+package sysops
+
+import "context"
+
+// Call records a single invocation the FakeRunner received, so tests can assert
+// exactly which command (and arguments) the code under test tried to run.
+type Call struct {
+	Name string
+	Args []string
+}
+
+// FakeRunner is a test/dev stand-in for Exec. It never touches the system: it
+// records the calls it receives and returns canned Results.
+//
+// Zero value is usable and returns a successful empty Result for every call.
+// Set Result to control what Run returns, or set ResultFor to vary the response
+// by command name.
+type FakeRunner struct {
+	// Calls is the ordered history of every Run invocation.
+	Calls []Call
+
+	// Result is returned for any command with no specific override. Its Command
+	// field is filled in automatically from the actual call.
+	Result Result
+
+	// ResultFor maps a command name (e.g. "nmcli") to the Result to return for
+	// it, overriding Result. Optional.
+	ResultFor map[string]Result
+}
+
+// compile-time check that *FakeRunner satisfies the Runner interface.
+var _ Runner = (*FakeRunner)(nil)
+
+// Run records the call and returns the configured Result. A pointer receiver is
+// used so appends to Calls are visible to the test that holds the FakeRunner.
+func (f *FakeRunner) Run(_ context.Context, name string, args ...string) Result {
+	f.Calls = append(f.Calls, Call{Name: name, Args: args})
+
+	res := f.Result
+	if specific, ok := f.ResultFor[name]; ok {
+		res = specific
+	}
+	res.Command = commandLine(name, args)
+	return res
+}
+
+// LastCall returns the most recent recorded call and whether one exists.
+// Convenience for the common "assert what was run" test.
+func (f *FakeRunner) LastCall() (Call, bool) {
+	if len(f.Calls) == 0 {
+		return Call{}, false
+	}
+	return f.Calls[len(f.Calls)-1], true
+}

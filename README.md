@@ -1,0 +1,110 @@
+# Potable Router
+
+A single static Go daemon that turns a Raspberry Pi into a travel router: it
+owns all system state (Wi-Fi AP, upstream connection, NAT, drives) and serves
+its own HTTP API + UI. Shipped as a flashable Pi image so a fresh Pi is
+"flash and go."
+
+## Requirements
+
+- [Go](https://go.dev/dl/) 1.26+
+- A Raspberry Pi only for *running* the daemon — you can build and test the
+  whole thing on your Mac/PC (see below).
+
+## Two binaries: dev vs prod
+
+There are two entrypoints that share the **exact same server code**. The only
+difference is which command runner gets injected:
+
+| Binary | Command | Use | Runner | Touches the system? |
+|--------|---------|-----|--------|---------------------|
+| **dev**  | `go run ./cmd/dev`             | development & testing on your laptop | fake (canned output) | No |
+| **prod** | `go run ./cmd/portable-router` | the real daemon on the Raspberry Pi  | real (`nmcli`, `iw`, …) | Yes |
+
+Because the server talks to the OS only through a `sysops.Runner` interface,
+`cmd/dev` swaps in a fake and the whole app runs anywhere; `cmd/portable-router`
+swaps in the real one and actually configures the Pi. You develop against `dev`,
+then deploy `prod`.
+
+## Project layout
+
+```
+cmd/portable-router/   PROD daemon — runs on the Pi, uses real system commands
+cmd/dev/               DEV server — runs anywhere, fakes system commands
+internal/api/          HTTP server: chi router, handlers, JSON responses
+internal/config/       desired-state config document + atomic store
+internal/sysops/       command runner (real Exec + FakeRunner for tests)
+internal/wifi/         Wi-Fi domain logic (scan, connect)
+```
+
+## Running the dev server (no Raspberry Pi needed)
+
+The daemon talks to the system only through a `sysops.Runner` interface. `cmd/dev`
+injects a **fake** runner that returns canned output, so the *entire* server —
+routing, handlers, parsing — runs on your laptop without root, `nmcli`, or any
+hardware.
+
+```bash
+go run ./cmd/dev
+```
+
+This starts the server on `http://localhost:8080`. In another terminal:
+
+```bash
+# health check
+curl -s localhost:8080/api/health
+
+# scan for Wi-Fi networks (fake list)
+curl -s localhost:8080/api/wifi/scan | jq
+
+# connect to a network
+curl -s -X POST localhost:8080/api/wifi/connect \
+     -d '{"ssid":"HomeNet","password":"secret","iface":"wlan0"}'
+```
+
+Press `Ctrl-C` to stop it.
+
+To simulate new commands, add a case to `devRunner.Run` in `cmd/dev/main.go`.
+
+## Running the real (prod) daemon
+
+On the Pi (or any Linux host with the system tools installed), the production
+binary uses the real command runner and actually mutates system state:
+
+```bash
+go run ./cmd/portable-router
+```
+
+## Tests
+
+```bash
+go test ./...
+```
+
+Tests use the `FakeRunner`, so they need no hardware. Parser tests
+(e.g. Wi-Fi scan output) run against captured sample output.
+
+## First-boot setup
+
+On a freshly flashed device `setup_complete` is false. Until the setup wizard
+finishes, the API is **gated**: only `/api/health`, `/api/wifi/interfaces`, and
+`/api/setup/*` are reachable; everything else returns `403`. The wizard detects
+the wireless interfaces, pre-fills default role assignments, and — once
+submitted — stores the admin password, AP settings, and interface roles, then
+flips `setup_complete` true.
+
+In dev, delete the config file printed at startup to return to the wizard.
+
+## API endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET  | `/api/health`          | liveness check |
+| GET  | `/api/setup/status`    | wizard state: `setup_complete`, detected interfaces, default roles |
+| POST | `/api/setup/`          | finish setup `{admin_password, ap_ssid, ap_password, ap_iface, upstream_iface, country, upstream_ssid?, upstream_password?}` |
+| GET  | `/api/wifi/interfaces` | list wireless interfaces + AP capability |
+| GET  | `/api/wifi/scan`       | scan on the configured upstream interface |
+| POST | `/api/wifi/connect`    | join a network `{ssid, password}` (uses configured upstream interface) |
+
+More endpoints (tailscale, drives, rsync, settings, auth/login) are being added
+incrementally.

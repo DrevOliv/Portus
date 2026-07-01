@@ -1,0 +1,41 @@
+package api
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+)
+
+// routes registers every route. Keep this as the single, scannable map of the
+// whole API surface — as the project grows, new domains get added here.
+func (s *Server) routes() {
+	s.router.Use(middleware.Logger)    // log every request
+	s.router.Use(middleware.Recoverer) // turn a handler panic into a 500 instead of a crash
+
+	s.router.Route("/api", func(r chi.Router) {
+		// Gate the whole API: before setup, only whitelisted paths are reachable.
+		r.Use(s.setupGate)
+
+		r.Get("/health", s.handleHealth())
+
+		r.Route("/setup", func(r chi.Router) {
+			r.Get("/status", s.handleSetupStatus())
+			r.Post("/", s.handleSetupSubmit())
+		})
+
+		r.Route("/wifi", func(r chi.Router) {
+			r.Get("/interfaces", s.handleWifiInterfaces())
+			r.Get("/scan", s.handleWifiScan())
+			r.Post("/connect", s.handleWifiConnect())
+		})
+	})
+}
+
+// handleHealth reports that the daemon is up. Returning the http.HandlerFunc
+// from a method lets us do per-handler setup once in the future (none yet).
+func (s *Server) handleHealth() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	}
+}
