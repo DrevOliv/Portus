@@ -1,0 +1,92 @@
+// Package wifi manages the upstream Wi-Fi connection and interface discovery.
+//
+// It talks to NetworkManager, but only through the Backend interface, so the
+// real D-Bus implementation (Linux) can be swapped for a fake (macOS/dev/tests).
+// This is the "class + fake class" split: Backend is the contract, nmBackend
+// and FakeBackend are the two implementations.
+package wifi
+
+import (
+	"context"
+	"sort"
+)
+
+// Network is a single Wi-Fi network found during a scan.
+type Network struct {
+	SSID     string `json:"ssid"`
+	Signal   int    `json:"signal"`   // 0-100
+	Security string `json:"security"` // "WPA2", "WPA3", "Open", ...
+}
+
+// Interface is a wireless interface, with the AP-capability the setup wizard
+// needs to assign roles.
+type Interface struct {
+	Name      string `json:"name"`       // e.g. "wlan0"
+	APCapable bool   `json:"ap_capable"` // radio can run as an access point
+}
+
+// Backend is everything the app needs from NetworkManager. Both the real D-Bus
+// backend and the fake satisfy it.
+type Backend interface {
+	// Interfaces lists the wireless interfaces and their AP capability.
+	Interfaces(ctx context.Context) ([]Interface, error)
+	// Scan lists the networks visible on iface, strongest first.
+	Scan(ctx context.Context, iface string) ([]Network, error)
+	// Connect joins ssid on iface. Empty password means an open network.
+	Connect(ctx context.Context, ssid, password, iface string) error
+}
+
+// PickRoles chooses default role assignments from the detected interfaces, used
+// to pre-fill the setup wizard:
+//
+//   - AP goes on an AP-capable radio, preferring the lowest-named one (wlan0,
+//     the Pi's built-in radio, the most stable choice for an AP).
+//   - upstream goes on a *different* wireless interface if one exists (e.g. a USB
+//     dongle). With only one radio, upstream is "" — assumed ethernet, since one
+//     radio can't reliably be both an AP and a client at once.
+func PickRoles(ifaces []Interface) (ap, upstream string) {
+	var apCapable, allWifi []string
+	for _, i := range ifaces {
+		allWifi = append(allWifi, i.Name)
+		if i.APCapable {
+			apCapable = append(apCapable, i.Name)
+		}
+	}
+	sort.Strings(apCapable)
+	sort.Strings(allWifi)
+
+	switch {
+	case len(apCapable) > 0:
+		ap = apCapable[0]
+	case len(allWifi) > 0:
+		ap = allWifi[0] // no AP-capable radio; best effort
+	}
+
+	for _, name := range allWifi {
+		if name != ap {
+			upstream = name
+			break
+		}
+	}
+	return ap, upstream
+}
+
+// dedupeStrongest collapses multiple APs with the same SSID into the strongest
+// reading, and returns them sorted by signal descending. Shared by backends.
+func dedupeStrongest(networks []Network) []Network {
+	seen := make(map[string]Network)
+	for _, n := range networks {
+		if n.SSID == "" {
+			continue
+		}
+		if existing, ok := seen[n.SSID]; !ok || n.Signal > existing.Signal {
+			seen[n.SSID] = n
+		}
+	}
+	out := make([]Network, 0, len(seen))
+	for _, n := range seen {
+		out = append(out, n)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Signal > out[j].Signal })
+	return out
+}

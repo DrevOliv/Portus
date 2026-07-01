@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"portable-router/internal/config"
-	"portable-router/internal/sysops"
+	"portable-router/internal/wifi"
 )
 
 // defaultDataPath is where the config document lives unless overridden by the
@@ -37,7 +37,12 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
-	srv := New(log, sysops.Exec{}, store) // real runner on the Pi
+	wifiBackend, err := wifi.NewBackend() // real NetworkManager (D-Bus) on the Pi
+	if err != nil {
+		return err
+	}
+
+	srv := New(log, store, wifiBackend)
 
 	httpServer := &http.Server{
 		Addr:    ":8080",

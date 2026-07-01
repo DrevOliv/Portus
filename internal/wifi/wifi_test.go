@@ -4,81 +4,78 @@ import (
 	"context"
 	"reflect"
 	"testing"
-
-	"portable-router/internal/sysops"
 )
 
-func TestConnectBuildsCommand(t *testing.T) {
-	tests := []struct {
-		name     string
-		password string
-		wantArgs []string
-	}{
-		{
-			name:     "with password",
-			password: "hunter2",
-			wantArgs: []string{"device", "wifi", "connect", "MyNet", "ifname", "wlan0", "password", "hunter2"},
-		},
-		{
-			name:     "open network omits password",
-			password: "",
-			wantArgs: []string{"device", "wifi", "connect", "MyNet", "ifname", "wlan0"},
-		},
+func TestFakeBackendConnectRecordsCall(t *testing.T) {
+	fake := NewFakeBackend()
+
+	err := fake.Connect(context.Background(), "HomeNet", "secret", "wlan1")
+	if err != nil {
+		t.Fatalf("Connect returned error: %v", err)
 	}
 
+	if len(fake.ConnectCalls) != 1 {
+		t.Fatalf("got %d connect calls, want 1", len(fake.ConnectCalls))
+	}
+	got := fake.ConnectCalls[0]
+	want := ConnectCall{SSID: "HomeNet", Password: "secret", Iface: "wlan1"}
+	if got != want {
+		t.Errorf("connect call = %+v, want %+v", got, want)
+	}
+}
+
+func TestFakeBackendConnectPropagatesError(t *testing.T) {
+	fake := NewFakeBackend()
+	fake.ConnectErr = context.DeadlineExceeded
+
+	if err := fake.Connect(context.Background(), "X", "", "wlan1"); err == nil {
+		t.Fatal("expected Connect to return the configured error")
+	}
+}
+
+func TestPickRoles(t *testing.T) {
+	tests := []struct {
+		name         string
+		ifaces       []Interface
+		wantAP       string
+		wantUpstream string
+	}{
+		{
+			name:         "two radios: AP-capable built-in + dongle",
+			ifaces:       []Interface{{Name: "wlan1"}, {Name: "wlan0", APCapable: true}},
+			wantAP:       "wlan0", // AP-capable, lowest-named
+			wantUpstream: "wlan1", // the other radio
+		},
+		{
+			name:         "single radio: ethernet upstream assumed",
+			ifaces:       []Interface{{Name: "wlan0", APCapable: true}},
+			wantAP:       "wlan0",
+			wantUpstream: "", // no second radio -> ethernet upstream
+		},
+	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			fake := &sysops.FakeRunner{}
-			svc := New(fake, nil)
-
-			if err := svc.Connect(context.Background(), "MyNet", tc.password, "wlan0"); err != nil {
-				t.Fatalf("Connect returned error: %v", err)
-			}
-
-			call, ok := fake.LastCall()
-			if !ok {
-				t.Fatal("expected a command to be run")
-			}
-			if call.Name != "nmcli" {
-				t.Errorf("command = %q, want nmcli", call.Name)
-			}
-			if !reflect.DeepEqual(call.Args, tc.wantArgs) {
-				t.Errorf("args = %v\nwant  %v", call.Args, tc.wantArgs)
+			ap, upstream := PickRoles(tc.ifaces)
+			if ap != tc.wantAP || upstream != tc.wantUpstream {
+				t.Errorf("PickRoles = (%q, %q), want (%q, %q)", ap, upstream, tc.wantAP, tc.wantUpstream)
 			}
 		})
 	}
 }
 
-func TestConnectPropagatesFailure(t *testing.T) {
-	fake := &sysops.FakeRunner{
-		Result: sysops.Result{Success: false, Stderr: "Error: No network with SSID 'Ghost' found."},
+func TestDedupeStrongest(t *testing.T) {
+	in := []Network{
+		{SSID: "A", Signal: 40, Security: "WPA2"},
+		{SSID: "A", Signal: 70, Security: "WPA2"}, // stronger reading of A
+		{SSID: "", Signal: 99},                    // hidden -> dropped
+		{SSID: "B", Signal: 55, Security: "Open"},
 	}
-	svc := New(fake, nil)
-
-	err := svc.Connect(context.Background(), "Ghost", "", "wlan0")
-	if err == nil {
-		t.Fatal("expected an error when nmcli fails")
-	}
-}
-
-func TestParseScan(t *testing.T) {
-	// Realistic `nmcli -t -f SSID,SIGNAL,SECURITY device wifi list` output,
-	// including a duplicate SSID (two access points), an empty/hidden SSID,
-	// an open network (empty security), and an SSID with an escaped colon.
-	out := "" +
-		"HomeNet:72:WPA2\n" +
-		"HomeNet:40:WPA2\n" + // weaker reading of the same SSID
-		"Cafe\\:Free:55:\n" + // escaped ':' in name, open network
-		":88:WPA2\n" + // hidden SSID -> skipped
-		"\n" // trailing blank line
-
-	got := parseScan(out)
-
+	got := dedupeStrongest(in)
 	want := []Network{
-		{SSID: "HomeNet", Signal: 72, Security: "WPA2"}, // strongest reading kept
-		{SSID: "Cafe:Free", Signal: 55, Security: "Open"},
+		{SSID: "A", Signal: 70, Security: "WPA2"}, // sorted by signal desc
+		{SSID: "B", Signal: 55, Security: "Open"},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("parseScan() =\n  %v\nwant\n  %v", got, want)
+		t.Errorf("dedupeStrongest() = %v, want %v", got, want)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"portable-router/internal/config"
-	"portable-router/internal/sysops"
 	"portable-router/internal/wifi"
 )
 
@@ -17,18 +16,18 @@ type Server struct {
 	log    *slog.Logger
 	router chi.Router
 	cfg    *config.Store
-	wifi   *wifi.Service
+	wifi   wifi.Backend
 }
 
-// New constructs the server and wires up all routes. The runner and config
-// store are injected so production passes sysops.Exec{} + the on-disk store
-// while tests pass a *sysops.FakeRunner + a temp store.
-func New(log *slog.Logger, run sysops.Runner, store *config.Store) *Server {
+// New constructs the server and wires up all routes. The wifi backend and
+// config store are injected: production passes the real NetworkManager backend
+// + on-disk store, while dev/tests pass a *wifi.FakeBackend + a temp store.
+func New(log *slog.Logger, store *config.Store, wifiBackend wifi.Backend) *Server {
 	s := &Server{
 		log:    log,
 		router: chi.NewRouter(),
 		cfg:    store,
-		wifi:   wifi.New(run, log),
+		wifi:   wifiBackend,
 	}
 	s.routes() // register everything once, at construction time
 	return s
