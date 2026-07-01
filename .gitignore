@@ -33,3 +33,10 @@ go.work.sum
 
 # build artifacts
 /dist/
+
+# pi-gen staged artifacts
+deploy/pi-gen/stage-portable-router/01-portable-router/files/portable-router
+deploy/pi-gen/stage-portable-router/01-portable-router/files/portable-router.service
+
+# pi-gen image output
+/output/

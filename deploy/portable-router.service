@@ -1,0 +1,24 @@
+[Unit]
+Description=Portable Router daemon
+Documentation=https://github.com/oliverdrevet/portable-router
+# We talk to NetworkManager over D-Bus and rely on it having read the
+# unmanaged.conf drop-in before we start hostapd, so order after it.
+After=NetworkManager.service network.target
+Wants=NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/portable-router
+Restart=always
+RestartSec=2
+
+# Config lives here; StateDirectory creates /var/lib/portable-router on start.
+Environment=PORTABLE_ROUTER_DATA_FILE_PATH=/var/lib/portable-router/data.json
+StateDirectory=portable-router
+
+# Runs as root: it writes /etc/hostapd, /etc/dnsmasq.d, calls systemctl, sets IPs,
+# and sets the admin password. Hardening (ProtectSystem + ReadWritePaths,
+# MountFlags=shared for USB drives) is deferred until after v1.0 is validated.
+
+[Install]
+WantedBy=multi-user.target

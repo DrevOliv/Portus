@@ -1,0 +1,24 @@
+# pi-gen build config for the portable-router image.
+# Use with the arm64 branch of pi-gen (produces 64-bit images).
+
+IMG_NAME='portable-router'
+# Must match the pi-gen arm64 branch's intended release (its stage files ship
+# release-specific apt keyrings — a mismatch breaks apt in stage0).
+RELEASE='trixie'
+TARGET_HOSTNAME='router'
+
+# The admin account: SSH login user, in the sudo group. The daemon resets this
+# password to the web admin password during setup.
+FIRST_USER_NAME='admin'
+FIRST_USER_PASS='changeme'
+
+ENABLE_SSH=1
+
+LOCALE_DEFAULT='en_US.UTF-8'
+KEYBOARD_KEYMAP='us'
+KEYBOARD_LAYOUT='English (US)'
+TIMEZONE_DEFAULT='Etc/UTC'
+
+# Build only the Lite base + our custom stage (no desktop stages).
+# Point the last entry at wherever you place this stage inside pi-gen.
+STAGE_LIST='stage0 stage1 stage2 ./stage-portable-router'

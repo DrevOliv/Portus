@@ -1,0 +1,2 @@
+# The portable-router binary and portable-router.service are copied here by
+# `make stage` before the pi-gen build. They are build artifacts (gitignored).

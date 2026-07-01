@@ -1,6 +1,5 @@
 BINARY := dist/portable-router
 
-
 .DEFAULT_GOAL := help
 .PHONY: help build test vet run-dev clean
 

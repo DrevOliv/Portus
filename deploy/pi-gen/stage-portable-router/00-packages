@@ -1,0 +1,8 @@
+hostapd
+dnsmasq
+network-manager
+iw
+iptables
+rfkill
+ca-certificates
+curl
