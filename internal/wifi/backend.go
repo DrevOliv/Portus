@@ -60,6 +60,9 @@ type Backend interface {
 	Scan(ctx context.Context, iface string) ([]Network, error)
 	// Connect joins ssid on iface. Empty password means an open network.
 	Connect(ctx context.Context, ssid, password, iface string) error
+	// Disconnect drops the active connection on iface and stops it from
+	// auto-reconnecting until the user joins a network again.
+	Disconnect(ctx context.Context, iface string) error
 	// SetManaged tells NetworkManager whether to manage iface. Set false to hand
 	// an interface to hostapd; true to give it back. Takes effect immediately but
 	// is not persistent (pair it with the unmanaged.conf keyfile for that).

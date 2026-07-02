@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { motion } from "motion/react";
 import { cn } from "../lib/cn";
+import { PowerButton } from "./PowerButton";
 import { Wordmark } from "./ui/Logo";
 import {
   IconBroadcast,
@@ -32,12 +33,13 @@ const NAV: NavItem[] = [
 // matching every route.
 export function AppShell({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto flex min-h-dvh max-w-6xl">
+    <div className="flex min-h-dvh w-full">
       <Sidebar />
       <main className="scroll-slim flex-1 px-5 pb-28 pt-6 sm:px-8 sm:pt-10 md:pb-12">
         {children}
       </main>
       <MobileBar />
+      <PowerButton />
     </div>
   );
 }
@@ -66,7 +68,7 @@ function Sidebar() {
                 {isActive && (
                   <motion.span
                     layoutId="nav-active"
-                    className="absolute inset-0 rounded-xl border border-hairline bg-surface"
+                    className="absolute inset-0 rounded-xl bg-white/[0.06]"
                     transition={{ type: "spring", stiffness: 400, damping: 34 }}
                   />
                 )}

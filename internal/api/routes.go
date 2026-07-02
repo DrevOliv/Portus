@@ -30,6 +30,10 @@ func (s *Server) routes() {
 			r.Get("/status", s.handleHotspotStatus())
 		})
 
+		r.Route("/system", func(r chi.Router) {
+			r.Post("/shutdown", s.handleShutdown())
+		})
+
 		r.Route("/auth", func(r chi.Router) {
 			r.Post("/login", s.handleLogin())
 			r.Post("/logout", s.handleLogout())
@@ -47,6 +51,7 @@ func (s *Server) routes() {
 			r.Post("/roles", s.handleWifiSetRoles())
 			r.Get("/scan", s.handleWifiScan())
 			r.Post("/connect", s.handleWifiConnect())
+			r.Post("/disconnect", s.handleWifiDisconnect())
 
 			r.Route("/ap", func(r chi.Router) {
 				r.Post("/start", s.handleAPStart())

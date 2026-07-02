@@ -22,9 +22,10 @@ type FakeBackend struct {
 	Ifaces   []Interface
 	Networks []Network
 
-	ConnectErr   error         // if set, Connect returns it
-	ConnectCalls []ConnectCall // history of Connect calls
-	ManagedCalls []ManagedCall // history of SetManaged calls
+	ConnectErr      error         // if set, Connect returns it
+	ConnectCalls    []ConnectCall // history of Connect calls
+	DisconnectCalls []string      // ifaces passed to Disconnect
+	ManagedCalls    []ManagedCall // history of SetManaged calls
 
 	UplinkResult *Uplink // if set, Uplink returns it (else a plausible default)
 }
@@ -59,6 +60,11 @@ func (f *FakeBackend) Scan(_ context.Context, _ string) ([]Network, error) {
 func (f *FakeBackend) Connect(_ context.Context, ssid, password, iface string) error {
 	f.ConnectCalls = append(f.ConnectCalls, ConnectCall{SSID: ssid, Password: password, Iface: iface})
 	return f.ConnectErr
+}
+
+func (f *FakeBackend) Disconnect(_ context.Context, iface string) error {
+	f.DisconnectCalls = append(f.DisconnectCalls, iface)
+	return nil
 }
 
 func (f *FakeBackend) SetManaged(_ context.Context, iface string, managed bool) error {

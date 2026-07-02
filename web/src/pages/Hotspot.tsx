@@ -8,28 +8,31 @@ import { api } from "../lib/api";
 import { usePolling } from "../hooks/usePolling";
 import { DataRow, Note, Page, PageHeader } from "./common";
 
-// The Hotspot page: shows the broadcast config, lets you (re)start/stop the AP,
-// and reassign which interface is the AP vs the upstream uplink.
+// The Hotspot page: broadcast config + start/stop, the connected devices (live
+// from hostapd), and interface-role assignment.
 export function Hotspot() {
   const toast = useToast();
-  const { data: sys, refresh } = usePolling(api.status, 0);
+  const { data: hs, refresh } = usePolling(api.hotspot.status, 8000);
+  const { data: link } = usePolling(api.wifi.status, 0);
+  const { data: ifaces } = usePolling(api.wifi.interfaces, 0);
   const [apBusy, setApBusy] = useState<"start" | "stop" | null>(null);
+  const running = hs?.running ?? false;
 
-  // Local editable copy of the interface roles.
+  // Local editable copy of the interface roles, seeded once status arrives.
   const [apIface, setApIface] = useState("");
   const [upstreamIface, setUpstreamIface] = useState("");
   const [savingRoles, setSavingRoles] = useState(false);
 
   useEffect(() => {
-    if (sys) {
-      setApIface(sys.ap.iface);
-      setUpstreamIface(sys.upstream.iface);
-    }
-  }, [sys]);
+    if (hs) setApIface(hs.iface);
+  }, [hs]);
+  useEffect(() => {
+    if (link) setUpstreamIface(link.configured ? link.iface : "");
+  }, [link]);
 
-  const ifaces = sys?.interfaces ?? [];
-  const rolesDirty = sys ? apIface !== sys.ap.iface || upstreamIface !== sys.upstream.iface : false;
-  const running = sys?.ap.running ?? false;
+  const ifaceList = ifaces ?? [];
+  const currentUpstream = link?.configured ? link.iface : "";
+  const rolesDirty = hs != null && (apIface !== hs.iface || upstreamIface !== currentUpstream);
 
   async function apAction(action: "start" | "stop") {
     setApBusy(action);
@@ -68,18 +71,19 @@ export function Hotspot() {
       <Card>
         <CardHeader
           icon={<IconBroadcast />}
-          title={sys?.ap.ssid || "Hotspot"}
+          title={hs?.ssid || "Hotspot"}
           subtitle="Access point configuration."
           action={
             <StatusPill tone={running ? "good" : "muted"} pulse={running}>
-              {sys ? (running ? "Broadcasting" : "Stopped") : "…"}
+              {hs ? (running ? "Broadcasting" : "Stopped") : "…"}
             </StatusPill>
           }
         />
         <div className="divide-y divide-hairline">
-          <DataRow label="Network name" value={sys?.ap.ssid || "…"} />
-          <DataRow label={running ? "Broadcasting on" : "Configured on"} value={sys?.ap.iface || "…"} mono />
-          <DataRow label="Country" value={sys?.ap.country || "…"} />
+          <DataRow label="Network name" value={hs?.ssid || "…"} />
+          <DataRow label={running ? "Broadcasting on" : "Configured on"} value={hs?.iface || "…"} mono />
+          <DataRow label="Country" value={hs?.country || "…"} />
+          <DataRow label="Connected devices" value={hs ? String(hs.clients) : "…"} />
         </div>
         <div className="mt-5 flex gap-3">
           <Button onClick={() => apAction("start")} loading={apBusy === "start"} disabled={apBusy === "stop"}>
@@ -91,6 +95,8 @@ export function Hotspot() {
         </div>
       </Card>
 
+      <DevicesCard />
+
       <Card>
         <CardHeader title="Interface roles" subtitle="Which radio broadcasts, and which reaches upstream." />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -98,16 +104,16 @@ export function Hotspot() {
             label="Access point"
             value={apIface}
             onChange={setApIface}
-            options={ifaces.map((i) => ({ value: i.name, label: i.name + (i.ap_capable ? "" : " (no AP)") }))}
+            options={ifaceList.map((i) => ({ value: i.name, label: i.name + (i.ap_capable ? "" : " (no AP)") }))}
           />
           <RoleSelect
             label="Upstream (Wi-Fi uplink)"
             value={upstreamIface}
             onChange={setUpstreamIface}
-            options={[{ value: "", label: "Ethernet / none" }, ...ifaces.filter((i) => i.name !== apIface).map((i) => ({ value: i.name, label: i.name }))]}
+            options={[{ value: "", label: "Ethernet / none" }, ...ifaceList.filter((i) => i.name !== apIface).map((i) => ({ value: i.name, label: i.name }))]}
           />
         </div>
-        {ifaces.length === 0 && <Note>No wireless interfaces were detected.</Note>}
+        {ifaceList.length === 0 && <Note>No wireless interfaces were detected.</Note>}
         <div className="mt-5">
           <Button onClick={saveRoles} loading={savingRoles} disabled={!rolesDirty}>
             Save roles
@@ -116,6 +122,48 @@ export function Hotspot() {
       </Card>
     </Page>
   );
+}
+
+// DevicesCard lists the devices currently associated with the AP (live from
+// hostapd), enriched with the IP/hostname from DHCP.
+function DevicesCard() {
+  const { data: devices } = usePolling(api.devices, 8000);
+  return (
+    <Card>
+      <CardHeader title="Connected devices" subtitle="Live from the access point." />
+      {devices == null ? (
+        <Note>Loading…</Note>
+      ) : devices.length === 0 ? (
+        <Note>No devices connected right now.</Note>
+      ) : (
+        <div className="grid gap-2">
+          {devices.map((d) => (
+            <div key={d.mac} className="flex items-center gap-3 rounded-xl border border-hairline bg-surface-2 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-fg">{d.hostname || d.ip || d.mac}</p>
+                <p className="truncate text-xs text-faint">
+                  {d.ip || "—"} · <span className="font-mono">{d.mac}</span>
+                </p>
+              </div>
+              <div className="text-right text-xs text-muted">
+                {d.signal !== 0 && <p>{d.signal} dBm</p>}
+                <p className="text-faint">{formatDuration(d.connected_seconds)}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function formatDuration(secs: number): string {
+  if (secs <= 0) return "just now";
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m`;
+  return `${secs}s`;
 }
 
 function RoleSelect({

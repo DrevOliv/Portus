@@ -11,13 +11,14 @@ import (
 	"sort"
 )
 
-// Status is the subset of tailscaled's status we surface.
+// Status is the subset of tailscaled's status (and prefs) we surface.
 type Status struct {
 	BackendState string     `json:"backend_state"` // "Running", "Stopped", "NeedsLogin", ...
 	Online       bool       `json:"online"`
-	Self         string     `json:"self"`      // this node's hostname
-	AuthURL      string     `json:"auth_url"`  // login URL to open, when a login is pending
-	ExitNode     string     `json:"exit_node"` // hostname of the exit node in use, "" if none
+	Self         string     `json:"self"`          // this node's hostname
+	AuthURL      string     `json:"auth_url"`      // login URL to open, when a login is pending
+	ExitNode     string     `json:"exit_node"`     // hostname of the exit node in use, "" if none
+	AcceptRoutes bool       `json:"accept_routes"` // accepting subnet routes (prefs.RouteAll)
 	ExitNodes    []ExitNode `json:"exit_nodes"`
 }
 

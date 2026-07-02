@@ -13,8 +13,17 @@ import { DataRow, Page, PageHeader } from "./common";
 // password, reboot, etc.) as the backend gains endpoints.
 export function Settings({ onLogout }: { onLogout: () => void }) {
   const toast = useToast();
-  const { data: sys } = usePolling(api.status, 0);
+  const { data: hs } = usePolling(api.hotspot.status, 0);
+  const { data: up } = usePolling(api.network.status, 0);
   const [busy, setBusy] = useState(false);
+
+  const uplink = up
+    ? up.active === "wifi"
+      ? `Wi-Fi (${up.iface})`
+      : up.active === "ethernet"
+        ? `Ethernet (${up.iface})`
+        : "Offline"
+    : "…";
 
   async function logout() {
     setBusy(true);
@@ -35,10 +44,10 @@ export function Settings({ onLogout }: { onLogout: () => void }) {
       <Card>
         <CardHeader icon={<IconSettings />} title="Device" subtitle="This portable router." action={<StatusPill tone="good" pulse>Set up</StatusPill>} />
         <div className="divide-y divide-hairline">
-          <DataRow label="Hotspot" value={sys?.ap.ssid || "…"} />
-          <DataRow label="AP interface" value={sys?.ap.iface || "…"} mono />
-          <DataRow label="Uplink" value={sys ? (sys.upstream.mode === "wifi" ? `Wi-Fi (${sys.upstream.iface})` : "Ethernet") : "…"} />
-          <DataRow label="Country" value={sys?.ap.country || "…"} />
+          <DataRow label="Hotspot" value={hs?.ssid || "…"} />
+          <DataRow label="AP interface" value={hs?.iface || "…"} mono />
+          <DataRow label="Uplink" value={uplink} />
+          <DataRow label="Country" value={hs?.country || "…"} />
         </div>
       </Card>
 

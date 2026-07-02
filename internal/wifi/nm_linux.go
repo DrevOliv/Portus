@@ -162,6 +162,17 @@ func (b *nmBackend) Connect(_ context.Context, ssid, password, iface string) err
 	return nil
 }
 
+func (b *nmBackend) Disconnect(_ context.Context, iface string) error {
+	dev, err := b.deviceByIface(iface)
+	if err != nil {
+		return err
+	}
+	if err := dev.Disconnect(); err != nil {
+		return fmt.Errorf("disconnecting %s: %w", iface, err)
+	}
+	return nil
+}
+
 func (b *nmBackend) SetManaged(_ context.Context, iface string, managed bool) error {
 	dev, err := b.deviceByIface(iface)
 	if err != nil {

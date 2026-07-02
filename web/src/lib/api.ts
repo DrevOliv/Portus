@@ -3,11 +3,14 @@
 // ApiError carrying the server's {"error": "..."} message so the UI can show it.
 
 import type {
+  ConnectedDevice,
+  HotspotStatus,
   SetupRequest,
   SetupStatus,
-  SystemStatus,
   TailscaleStatus,
+  Uplink,
   WifiInterface,
+  WifiLinkStatus,
   WifiNetwork,
 } from "./types";
 
@@ -51,7 +54,14 @@ const post = <T>(path: string, body?: unknown) => request<T>("POST", path, body)
 
 export const api = {
   health: () => get<{ status: string }>("/api/health"),
-  status: () => get<SystemStatus>("/api/status"),
+
+  // Which uplink the router is actually using (ethernet vs wifi) + every link.
+  network: {
+    status: () => get<Uplink>("/api/network/status"),
+  },
+
+  // Devices currently associated with the hotspot (live, from hostapd).
+  devices: () => get<ConnectedDevice[]>("/api/devices"),
 
   auth: {
     session: () => get<{ authenticated: boolean; setup_complete: boolean }>("/api/auth/session"),
@@ -67,9 +77,11 @@ export const api = {
 
   wifi: {
     interfaces: () => get<WifiInterface[]>("/api/wifi/interfaces"),
+    status: () => get<WifiLinkStatus>("/api/wifi/status"),
     scan: () => get<WifiNetwork[]>("/api/wifi/scan"),
     connect: (ssid: string, password: string) =>
       post<{ ssid: string; status: string }>("/api/wifi/connect", { ssid, password }),
+    disconnect: () => post<{ status: string }>("/api/wifi/disconnect"),
     setRoles: (ap_iface: string, upstream_iface: string) =>
       post<{ ap_iface: string; upstream_iface: string }>("/api/wifi/roles", {
         ap_iface,
@@ -77,6 +89,14 @@ export const api = {
       }),
     apStart: () => post<{ status: string }>("/api/wifi/ap/start"),
     apStop: () => post<{ status: string }>("/api/wifi/ap/stop"),
+  },
+
+  hotspot: {
+    status: () => get<HotspotStatus>("/api/hotspot/status"),
+  },
+
+  system: {
+    shutdown: () => post<{ status: string }>("/api/system/shutdown"),
   },
 
   tailscale: {

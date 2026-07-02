@@ -50,11 +50,21 @@ func (f *FakeBackend) Logout(_ context.Context) error {
 
 func (f *FakeBackend) SetExitNode(_ context.Context, ip string) error {
 	f.ExitNodeCalls = append(f.ExitNodeCalls, ip)
+	// Reflect the choice in status so a re-fetch shows it (mirrors real prefs).
+	f.StatusValue.ExitNode = ""
+	for i := range f.StatusValue.ExitNodes {
+		active := f.StatusValue.ExitNodes[i].IP == ip
+		f.StatusValue.ExitNodes[i].Active = active
+		if active {
+			f.StatusValue.ExitNode = f.StatusValue.ExitNodes[i].HostName
+		}
+	}
 	return nil
 }
 
 func (f *FakeBackend) SetAcceptRoutes(_ context.Context, enabled bool) error {
 	f.AcceptRoutesCalls = append(f.AcceptRoutesCalls, enabled)
+	f.StatusValue.AcceptRoutes = enabled // persist so Status reflects it
 	return nil
 }
 

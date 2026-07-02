@@ -37,6 +37,19 @@ func (s *Service) SetLoginPassword(ctx context.Context, password string) error {
 	return nil
 }
 
+// Shutdown powers the device off cleanly via systemd. `systemctl poweroff`
+// queues the shutdown and returns, so the caller can still send a response
+// before the machine goes down. Runs as root (the daemon does), so no polkit
+// prompt.
+func (s *Service) Shutdown(ctx context.Context) error {
+	res := s.run.Run(ctx, "systemctl", "poweroff")
+	if !res.Success {
+		return fmt.Errorf("powering off: %s", firstLine(res.Stderr))
+	}
+	s.log.Info("shutdown requested")
+	return nil
+}
+
 func firstLine(s string) string {
 	for line := range strings.SplitSeq(s, "\n") {
 		if t := strings.TrimSpace(line); t != "" {

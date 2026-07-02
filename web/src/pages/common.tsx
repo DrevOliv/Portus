@@ -34,7 +34,9 @@ export function PageHeader({
   refreshing?: boolean;
 }) {
   return (
-    <div className="flex items-end justify-between gap-4">
+    // Right padding on small screens keeps the header action clear of the fixed
+    // power button in the top-right corner.
+    <div className="flex items-end justify-between gap-4 pr-14 sm:pr-0">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}

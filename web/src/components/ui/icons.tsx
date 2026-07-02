@@ -103,6 +103,13 @@ export const IconRefresh = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
+export const IconPower = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M12 3v9" />
+    <path d="M7.5 6.5a7 7 0 1 0 9 0" />
+  </Icon>
+);
+
 export const IconGlobe = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <circle cx="12" cy="12" r="9" />

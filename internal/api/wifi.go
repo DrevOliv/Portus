@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"portable-router/internal/wifi"
 )
 
 // handleWifiInterfaces lists the wireless interfaces and their AP capability:
@@ -48,8 +50,24 @@ func (s *Server) handleWifiScan() http.HandlerFunc {
 			respondError(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		respondJSON(w, http.StatusOK, networks)
+
+		// Hide our own hotspot: the AP the Pi broadcasts shows up in the scan, but
+		// you can't join yourself, so drop it from the upstream list.
+		respondJSON(w, http.StatusOK, withoutSSID(networks, s.cfg.Get().Wifi.ApSSID))
 	}
+}
+
+// withoutSSID returns networks with any entry matching ssid removed. Returns a
+// non-nil (possibly empty) slice so the response is always a JSON array.
+func withoutSSID(networks []wifi.Network, ssid string) []wifi.Network {
+	out := make([]wifi.Network, 0, len(networks))
+	for _, n := range networks {
+		if ssid != "" && n.SSID == ssid {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 // connectRequest is the JSON body for POST /api/wifi/connect. The interface is
@@ -88,5 +106,26 @@ func (s *Server) handleWifiConnect() http.HandlerFunc {
 			"ssid":   req.SSID,
 			"status": "connected",
 		})
+	}
+}
+
+// handleWifiDisconnect drops the upstream Wi-Fi connection: POST /api/wifi/disconnect.
+// NetworkManager won't auto-reconnect afterwards until a network is joined again.
+func (s *Server) handleWifiDisconnect() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		iface := s.upstreamIface()
+		if iface == "" {
+			respondError(w, http.StatusBadRequest, "no upstream wifi interface configured")
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+
+		if err := s.wifi.Disconnect(ctx, iface); err != nil {
+			respondError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]string{"status": "disconnected"})
 	}
 }

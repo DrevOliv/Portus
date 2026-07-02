@@ -1,7 +1,8 @@
 BINARY := dist/portable-router
+PI ?= admin@router.local
 
 .DEFAULT_GOAL := help
-.PHONY: help ui ui-dev build test vet run-dev clean
+.PHONY: help ui ui-dev build test vet run-dev deploy logs clean
 
 ## help: show this help
 help:
@@ -33,6 +34,14 @@ vet:
 ## run-dev: run the dev server locally with fakes
 run-dev:
 	go run ./cmd/dev
+
+## deploy: build, copy the binary to the Pi, and restart the service (PI=user@host)
+deploy: build
+	scp $(BINARY) $(PI):/tmp/portable-router
+	# -t allocates a terminal so remote sudo can prompt for the password; a single
+	# `sudo sh -c` runs both steps under one prompt.
+	ssh -t $(PI) 'sudo sh -c "install -m 755 /tmp/portable-router /usr/local/bin/portable-router && systemctl restart portable-router"'
+	@echo "deployed to $(PI)"
 
 ## clean: remove build artifacts
 clean:

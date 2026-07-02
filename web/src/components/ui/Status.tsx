@@ -11,14 +11,17 @@ const dot: Record<Tone, string> = {
 };
 
 // A status dot with a soft pulsing halo when "live" (e.g. connected/online).
+// The halo's opacity starts and ends at 0, so when the loop repeats there's no
+// visible pop at the seam (the earlier [0.5 → 0] version snapped back to 0.5).
 export function StatusDot({ tone, pulse }: { tone: Tone; pulse?: boolean }) {
   return (
     <span className="relative grid size-2.5 place-items-center">
       {pulse && (
         <motion.span
           className={cn("absolute inline-flex size-2.5 rounded-full", dot[tone])}
-          animate={{ scale: [1, 2.4], opacity: [0.5, 0] }}
-          transition={{ duration: 1.8, repeat: Infinity, ease: "easeOut" }}
+          initial={{ scale: 1, opacity: 0 }}
+          animate={{ scale: [1, 1.6, 2.6], opacity: [0, 0.45, 0] }}
+          transition={{ duration: 2, repeat: Infinity, ease: "easeOut", repeatDelay: 0.2 }}
         />
       )}
       <span className={cn("inline-flex size-2.5 rounded-full", dot[tone])} />

@@ -18,13 +18,12 @@ export function Tailscale() {
   const toast = useToast();
   const { data: ts, refresh, refreshing } = usePolling(api.tailscale.status, 6000);
   const [busy, setBusy] = useState<string | null>(null);
-  // The backend doesn't echo accept-routes in status, so track it locally; the
-  // set call is idempotent, so an out-of-sync default is harmless.
-  const [acceptRoutes, setAcceptRoutes] = useState(false);
 
-  const needsLogin = ts?.backend_state === "NeedsLogin" || (!ts?.online && !ts?.self);
+  // "Running" is the reliable connected signal — tailscaled's Self.Online is
+  // often false even when the node is up, so don't gate the green light on it.
+  const needsLogin = ts?.backend_state === "NeedsLogin";
   const running = ts?.backend_state === "Running";
-  const tone: Tone = ts?.online ? "good" : needsLogin ? "warn" : "muted";
+  const tone: Tone = running ? "good" : needsLogin ? "warn" : "muted";
 
   async function run(name: string, fn: () => Promise<unknown>, ok?: string) {
     setBusy(name);
@@ -66,7 +65,7 @@ export function Tailscale() {
           icon={<IconShield />}
           title="Connection"
           subtitle={ts?.self ? `This node: ${ts.self}` : "Not yet connected to a tailnet."}
-          action={<StatusPill tone={tone} pulse={ts?.online}>{ts ? (ts.online ? "Online" : ts.backend_state) : "…"}</StatusPill>}
+          action={<StatusPill tone={tone} pulse={running}>{ts ? (running ? "Connected" : ts.backend_state) : "…"}</StatusPill>}
         />
 
         {needsLogin ? (
@@ -138,12 +137,9 @@ export function Tailscale() {
           <div className="flex items-center justify-between rounded-xl border border-hairline bg-surface-2 px-4 py-3">
             <p className="text-sm font-medium text-fg">Accept subnet routes</p>
             <Toggle
-              checked={acceptRoutes}
+              checked={ts.accept_routes}
               disabled={busy === "routes"}
-              onChange={(v) => {
-                setAcceptRoutes(v);
-                void run("routes", () => api.tailscale.setAcceptRoutes(v), v ? "Accepting routes" : "Ignoring routes");
-              }}
+              onChange={(v) => run("routes", () => api.tailscale.setAcceptRoutes(v), v ? "Accepting routes" : "Ignoring routes")}
             />
           </div>
         </Card>

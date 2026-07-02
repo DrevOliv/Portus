@@ -57,7 +57,29 @@ func (c *localClient) Status(ctx context.Context) (*Status, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parsing tailscale status: %w", err)
 	}
-	return raw.toStatus(), nil
+	st := raw.toStatus()
+
+	// Accept-routes lives in prefs, not status. Fetch it best-effort so a prefs
+	// hiccup can't fail the whole status call.
+	if ar, err := c.acceptRoutes(ctx); err == nil {
+		st.AcceptRoutes = ar
+	}
+	return st, nil
+}
+
+// acceptRoutes reads the current RouteAll preference from tailscaled.
+func (c *localClient) acceptRoutes(ctx context.Context) (bool, error) {
+	data, err := c.do(ctx, http.MethodGet, "/prefs", nil)
+	if err != nil {
+		return false, err
+	}
+	var prefs struct {
+		RouteAll bool `json:"RouteAll"`
+	}
+	if err := json.Unmarshal(data, &prefs); err != nil {
+		return false, err
+	}
+	return prefs.RouteAll, nil
 }
 
 func (c *localClient) Login(ctx context.Context) (string, error) {

@@ -34,11 +34,53 @@ export interface SetupRequest {
   upstream_password?: string;
 }
 
-export interface SystemStatus {
-  setup_complete: boolean;
-  ap: { ssid: string; iface: string; country: string; running: boolean };
-  upstream: { mode: "wifi" | "ethernet"; iface: string };
-  interfaces: WifiInterface[];
+// --- per-service status shapes (mirror internal/api handlers) ---
+
+export interface UplinkLink {
+  iface: string;
+  type: "ethernet" | "wifi";
+  state: string; // "connected" | "disconnected" | "unavailable" | ...
+  carrier: boolean;
+  ssid: string;
+  signal: number; // 0–100 (wifi)
+  ipv4: string;
+  primary: boolean; // owns the default route
+}
+
+export interface Uplink {
+  active: "ethernet" | "wifi" | "none";
+  iface: string;
+  ssid: string;
+  ipv4: string;
+  gateway: string;
+  links: UplinkLink[];
+}
+
+export interface WifiLinkStatus {
+  configured: boolean; // an upstream wifi interface is assigned
+  iface: string;
+  connected: boolean;
+  ssid: string;
+  signal: number; // 0–100
+  ipv4: string;
+}
+
+export interface HotspotStatus {
+  running: boolean;
+  ssid: string;
+  iface: string;
+  country: string;
+  clients: number;
+}
+
+export interface ConnectedDevice {
+  mac: string;
+  ip: string;
+  hostname: string;
+  signal: number; // dBm
+  connected_seconds: number;
+  rx_bytes: number;
+  tx_bytes: number;
 }
 
 export interface TailscaleExitNode {
@@ -54,5 +96,6 @@ export interface TailscaleStatus {
   self: string;
   auth_url: string;
   exit_node: string;
+  accept_routes: boolean;
   exit_nodes: TailscaleExitNode[];
 }
