@@ -36,7 +36,7 @@ export interface SetupRequest {
 
 export interface SystemStatus {
   setup_complete: boolean;
-  ap: { ssid: string; iface: string; country: string };
+  ap: { ssid: string; iface: string; country: string; running: boolean };
   upstream: { mode: "wifi" | "ethernet"; iface: string };
   interfaces: WifiInterface[];
 }

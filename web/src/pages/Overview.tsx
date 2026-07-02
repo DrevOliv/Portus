@@ -67,7 +67,11 @@ export function Overview() {
           icon={<IconBroadcast />}
           title="Hotspot"
           value={sys?.ap.ssid || "—"}
-          pill={<StatusPill tone="good">Broadcasting</StatusPill>}
+          pill={
+            <StatusPill tone={sys?.ap.running ? "good" : "muted"} pulse={sys?.ap.running}>
+              {sys ? (sys.ap.running ? "Broadcasting" : "Stopped") : "…"}
+            </StatusPill>
+          }
         />
         <QuickCard
           to="/tailscale"

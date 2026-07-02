@@ -1,0 +1,14 @@
+# Keep the Docker build context small and reproducible. The image build compiles
+# everything from source, so exclude local build artifacts and deps — the web UI
+# is built fresh in the `webbuild` stage and copied into the Go build.
+
+.git
+output/
+dist/
+
+# frontend: rebuilt in the image; never ship the local copies
+web/node_modules/
+web/dist/
+
+# a locally-staged binary must not leak into the context
+deploy/pi-gen/stage-portable-router/01-portable-router/files/portable-router

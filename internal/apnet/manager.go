@@ -117,13 +117,27 @@ func (m *Manager) ReleaseAP(ctx context.Context, iface string) error {
 	return nil
 }
 
-// StopAP takes the access point down.
+// StopAP takes the access point down. It's idempotent: if hostapd isn't running
+// (never came up, already stopped, or the unit isn't even loaded), that's the
+// desired end state, so we treat it as success rather than erroring.
 func (m *Manager) StopAP(ctx context.Context) error {
+	if !m.Running(ctx) {
+		m.log.Info("StopAP: hostapd already inactive; nothing to do")
+		m.run.Run(ctx, "systemctl", "stop", "dnsmasq") // best-effort, in case it lingers
+		return nil
+	}
 	if res := m.run.Run(ctx, "systemctl", "stop", "hostapd"); !res.Success {
 		return fmt.Errorf("stopping hostapd: %s", firstLine(res.Stderr))
 	}
 	m.run.Run(ctx, "systemctl", "stop", "dnsmasq")
 	return nil
+}
+
+// Running reports whether the access point is actually up, by checking that
+// hostapd is active. This is the source of truth for the UI's AP status — the
+// stored config says what the AP *should* be, not whether it's live.
+func (m *Manager) Running(ctx context.Context) bool {
+	return m.run.Run(ctx, "systemctl", "is-active", "hostapd").Success
 }
 
 // restartAndVerify restarts a service and confirms it actually became active,

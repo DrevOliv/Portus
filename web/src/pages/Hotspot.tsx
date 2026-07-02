@@ -29,6 +29,7 @@ export function Hotspot() {
 
   const ifaces = sys?.interfaces ?? [];
   const rolesDirty = sys ? apIface !== sys.ap.iface || upstreamIface !== sys.upstream.iface : false;
+  const running = sys?.ap.running ?? false;
 
   async function apAction(action: "start" | "stop") {
     setApBusy(action);
@@ -39,6 +40,7 @@ export function Hotspot() {
       toast.error(e instanceof Error ? e.message : "Action failed");
     } finally {
       setApBusy(null);
+      refresh();
     }
   }
 
@@ -68,18 +70,22 @@ export function Hotspot() {
           icon={<IconBroadcast />}
           title={sys?.ap.ssid || "Hotspot"}
           subtitle="Access point configuration."
-          action={<StatusPill tone="good" pulse>Broadcasting</StatusPill>}
+          action={
+            <StatusPill tone={running ? "good" : "muted"} pulse={running}>
+              {sys ? (running ? "Broadcasting" : "Stopped") : "…"}
+            </StatusPill>
+          }
         />
         <div className="divide-y divide-hairline">
           <DataRow label="Network name" value={sys?.ap.ssid || "…"} />
-          <DataRow label="Broadcasting on" value={sys?.ap.iface || "…"} mono />
+          <DataRow label={running ? "Broadcasting on" : "Configured on"} value={sys?.ap.iface || "…"} mono />
           <DataRow label="Country" value={sys?.ap.country || "…"} />
         </div>
         <div className="mt-5 flex gap-3">
           <Button onClick={() => apAction("start")} loading={apBusy === "start"} disabled={apBusy === "stop"}>
-            Restart hotspot
+            {running ? "Restart hotspot" : "Start hotspot"}
           </Button>
-          <Button variant="danger" onClick={() => apAction("stop")} loading={apBusy === "stop"} disabled={apBusy === "start"}>
+          <Button variant="danger" onClick={() => apAction("stop")} loading={apBusy === "stop"} disabled={apBusy === "start" || !running}>
             Stop
           </Button>
         </div>

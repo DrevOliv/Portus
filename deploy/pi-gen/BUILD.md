@@ -9,16 +9,16 @@ companion to `README.md` (which is the short how-to).
 ## 1. The pipeline at a glance
 
 ```
-docker build                                   docker run --privileged
-┌─────────────────────────┐        ┌──────────────────────────────────────┐
-│ Stage 1 (golang)        │        │ Stage 2 image (debian + pi-gen)      │
-│  go build → arm64 binary│──copy─▶│  pi-gen ./build.sh                   │
-└─────────────────────────┘        │   stage0 → stage1 → stage2 →         │
-                                   │   stage-portable-router → .img       │
-                                   └──────────────────────────────────────┘
-                                                    │
-                                                    ▼
-                                            output/*.img(.xz)
+docker build                                            docker run --privileged
+┌──────────────────────────────────────┐    ┌──────────────────────────────────────┐
+│ Stage 1a (node)  build web UI ──┐    │    │ Stage 2 image (debian + pi-gen)      │
+│ Stage 1b (golang) go build ◀────┘    │──▶ │  pi-gen ./build.sh                   │
+│   → static arm64 binary (UI embedded)│    │   stage0 → stage1 → stage2 →         │
+└──────────────────────────────────────┘    │   stage-portable-router → .img       │
+                                            └──────────────────────────────────────┘
+                                                             │
+                                                             ▼
+                                                     output/*.img(.xz)
 ```
 
 - **`docker build`** compiles the Go daemon (stage 1) and assembles a pi-gen
@@ -34,10 +34,19 @@ Everything happens inside Docker; the host only needs Docker.
 
 Multi-stage:
 
-**Stage 1 — `gobuild` (`FROM golang:1.26`)**
-- `go mod download` then `go build` with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64`.
-- Produces a **static** arm64 binary (`/out/portable-router`) — no libc/runtime
-  dependency, so it runs on the Pi image unchanged.
+**Stage 1a — `webbuild` (`FROM node:22`)**
+- `npm ci` (from `web/package-lock.json`) then `npm run build` — type-checks and
+  bundles the SPA into `/web/dist`.
+- Kept separate because the `golang` image has no Node; the built assets are
+  copied into the Go stage next.
+
+**Stage 1b — `gobuild` (`FROM golang:1.26`)**
+- `go mod download`, then overlays the built UI (`COPY --from=webbuild /web/dist`)
+  so `go:embed` bakes the SPA into the binary — independent of whatever `web/dist`
+  was in the build context (it's `.dockerignore`'d).
+- `go build` with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64`.
+- Produces a **static** arm64 binary (`/out/portable-router`) with the web UI
+  embedded — no libc/runtime dependency, so it runs on the Pi image unchanged.
 
 **Stage 2 — `imgbuild` (`FROM debian:trixie`)**  (matches the target release)
 - `git clone -b arm64 pi-gen` — the **arm64 branch** builds 64-bit images.

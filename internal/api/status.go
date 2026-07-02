@@ -9,11 +9,12 @@ import (
 )
 
 // apStatusView is the non-secret view of the access-point config (never the
-// passphrase).
+// passphrase), plus whether the AP is actually live right now.
 type apStatusView struct {
 	SSID    string `json:"ssid"`
 	Iface   string `json:"iface"`
 	Country string `json:"country"`
+	Running bool   `json:"running"` // hostapd is active
 }
 
 // upstreamStatusView describes how the router reaches the internet.
@@ -41,19 +42,21 @@ func (s *Server) handleStatus() http.HandlerFunc {
 		if cfg.Wifi.UpstreamIface != "" {
 			mode = "wifi"
 		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+
 		resp := statusResponse{
 			SetupComplete: cfg.SetupComplete,
 			AP: apStatusView{
 				SSID:    cfg.Wifi.ApSSID,
 				Iface:   cfg.Wifi.ApIface,
 				Country: cfg.Wifi.Country,
+				Running: s.ap.Running(ctx),
 			},
 			Upstream: upstreamStatusView{Mode: mode, Iface: cfg.Wifi.UpstreamIface},
 		}
 
 		// Interface detection is best-effort; a failure shouldn't fail the call.
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
 		if ifaces, err := s.wifi.Interfaces(ctx); err != nil {
 			s.log.Warn("interface detection failed during status", "err", err)
 		} else {

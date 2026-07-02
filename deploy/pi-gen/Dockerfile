@@ -7,12 +7,25 @@
 #
 # (or just `make image`)
 
-# --- Stage 1: compile the arm64 daemon -------------------------------------
+# --- Stage 1a: build the web UI --------------------------------------------
+# The SPA is embedded into the daemon via go:embed, so it must be built before
+# the Go compile. Done here (Node isn't in the golang image) and copied across.
+FROM node:22 AS webbuild
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
+# --- Stage 1b: compile the arm64 daemon ------------------------------------
 FROM golang:1.26 AS gobuild
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+# Overlay the freshly built SPA so go:embed bakes it in regardless of what
+# web/dist held in the build context (it's git-ignored / .dockerignore'd).
+COPY --from=webbuild /web/dist ./web/dist
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
     go build -o /out/portable-router ./cmd/portable-router
 
