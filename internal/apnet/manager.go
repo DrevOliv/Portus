@@ -13,6 +13,13 @@ import (
 	"portable-router/internal/sysops"
 )
 
+// hostapdUnit is the systemd unit that runs hostapd. We ship our own
+// (portable-router-hostapd.service, ExecStart=hostapd /etc/hostapd/hostapd.conf)
+// rather than Debian's stock hostapd.service, which is masked by default and
+// only reads its config through the /etc/default/hostapd DAEMON_CONF indirection.
+// Owning the unit ties hostapd directly to the config we render.
+const hostapdUnit = "portable-router-hostapd"
+
 // NMController is the slice of NetworkManager the AP manager needs: toggling
 // whether NM manages an interface. The wifi.Backend (D-Bus) satisfies it, so the
 // managed/unmanaged switch goes through the same D-Bus path as the rest of NM —
@@ -67,11 +74,11 @@ func (m *Manager) ApplyAP(ctx context.Context, w config.Wifi) error {
 	if err := writeFile(m.paths.HostapdConf, renderHostapd(w)); err != nil {
 		return fmt.Errorf("writing hostapd.conf: %w", err)
 	}
-	if err := m.restartAndVerify(ctx, "hostapd"); err != nil {
+	if err := m.restartAndVerify(ctx, hostapdUnit); err != nil {
 		if hadOld {
 			m.log.Warn("hostapd failed to start; rolling back config", "err", err)
 			_ = writeFile(m.paths.HostapdConf, oldHostapd)
-			_ = m.restartAndVerify(ctx, "hostapd")
+			_ = m.restartAndVerify(ctx, hostapdUnit)
 		}
 		return fmt.Errorf("hostapd did not come up: %w", err)
 	}
@@ -126,7 +133,7 @@ func (m *Manager) StopAP(ctx context.Context) error {
 		m.run.Run(ctx, "systemctl", "stop", "dnsmasq") // best-effort, in case it lingers
 		return nil
 	}
-	if res := m.run.Run(ctx, "systemctl", "stop", "hostapd"); !res.Success {
+	if res := m.run.Run(ctx, "systemctl", "stop", hostapdUnit); !res.Success {
 		return fmt.Errorf("stopping hostapd: %s", firstLine(res.Stderr))
 	}
 	m.run.Run(ctx, "systemctl", "stop", "dnsmasq")
@@ -137,7 +144,7 @@ func (m *Manager) StopAP(ctx context.Context) error {
 // hostapd is active. This is the source of truth for the UI's AP status — the
 // stored config says what the AP *should* be, not whether it's live.
 func (m *Manager) Running(ctx context.Context) bool {
-	return m.run.Run(ctx, "systemctl", "is-active", "hostapd").Success
+	return m.run.Run(ctx, "systemctl", "is-active", hostapdUnit).Success
 }
 
 // restartAndVerify restarts a service and confirms it actually became active,

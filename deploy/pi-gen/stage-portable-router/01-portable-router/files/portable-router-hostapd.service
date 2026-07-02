@@ -1,0 +1,20 @@
+# Managed by portable-router. Our own hostapd unit, run directly against the
+# config the daemon renders — avoids Debian's stock hostapd.service, which is
+# masked by default and only finds its config via the /etc/default/hostapd
+# DAEMON_CONF indirection.
+#
+# This unit is NOT enabled at boot: the portable-router daemon starts/stops it
+# (via systemctl) as part of applying the access-point config, so one process
+# owns the hostapd lifecycle.
+[Unit]
+Description=portable-router access point (hostapd)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/hostapd /etc/hostapd/hostapd.conf
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

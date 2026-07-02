@@ -110,8 +110,10 @@ Two marker files in our stage:
 
 ## 5. Everything our custom stage adds
 
-### 5.1 Packages — `00-packages`
-Installed with apt into the image:
+### 5.1 Packages — `01-portable-router/00-packages`
+Installed with apt into the image. **Must live inside the numbered sub-stage
+directory** (`01-portable-router/`) — pi-gen only reads `*-packages` files from
+sub-stages, so a list at the stage root is silently ignored (nothing installs).
 
 | Package | Why |
 |---|---|
@@ -126,12 +128,13 @@ Installed with apt into the image:
 (`tailscale` is **not** here — it's added from its own repo in 5.4.)
 
 ### 5.2 Files installed — `01-portable-router/00-run.sh` (host)
-Copies three files into the image rootfs:
+Copies these files into the image rootfs:
 
 | Source (`files/`) | Destination in image | Purpose |
 |---|---|---|
 | `portable-router` | `/usr/local/bin/portable-router` (0755) | the daemon binary |
 | `portable-router.service` | `/etc/systemd/system/portable-router.service` (0644) | its systemd unit |
+| `portable-router-hostapd.service` | `/etc/systemd/system/portable-router-hostapd.service` (0644) | our own hostapd unit (see 5.3) |
 | `99-portable-router.conf` | `/etc/sysctl.d/99-portable-router.conf` (0644) | kernel sysctl |
 
 `99-portable-router.conf` contains:
@@ -146,13 +149,18 @@ Runs `systemctl` inside the image to set boot behavior:
 
 | Command | Why |
 |---|---|
-| `systemctl unmask hostapd` | hostapd ships **masked** on RPi OS |
-| `systemctl disable hostapd` | the daemon starts hostapd itself — systemd must not |
-| `systemctl disable dnsmasq` | same: the daemon owns dnsmasq's lifecycle |
+| `systemctl mask hostapd` | we run hostapd via our own unit; mask the stock one so it can never start and grab the interface |
+| `systemctl disable dnsmasq` | the daemon owns dnsmasq's lifecycle — it must not auto-start |
 | `systemctl enable NetworkManager` | the network stack must be up at boot |
 | `systemctl enable portable-router` | our daemon starts at boot |
 
-The "disable hostapd/dnsmasq but the daemon starts them" pattern is the key
+hostapd runs under **our own unit**, `portable-router-hostapd.service`
+(`ExecStart=/usr/sbin/hostapd /etc/hostapd/hostapd.conf`), installed in 5.2 but
+left **disabled** — the daemon starts/stops it when it applies the AP config.
+This avoids Debian's stock `hostapd.service`, which is masked by default and only
+finds its config through the `/etc/default/hostapd` `DAEMON_CONF` indirection.
+
+The "daemon owns hostapd/dnsmasq, nothing auto-starts" pattern is the key
 reliability decision: **one process owns those services** so systemd and the
 daemon never race for the interface/port.
 

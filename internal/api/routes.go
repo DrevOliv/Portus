@@ -19,7 +19,16 @@ func (s *Server) routes() {
 		r.Use(s.gate)
 
 		r.Get("/health", s.handleHealth())
-		r.Get("/status", s.handleStatus()) // authenticated dashboard snapshot
+		r.Get("/status", s.handleStatus()) // legacy aggregate snapshot (until the SPA migrates to the per-service endpoints below)
+
+		// Per-service status: each subsystem reports independently so a slow or
+		// failing one can't blank out the others; the SPA fans these out in parallel.
+		r.Get("/network/status", s.handleNetworkStatus()) // active uplink (ethernet vs wifi)
+		r.Get("/devices", s.handleDevices())              // clients connected to the AP
+
+		r.Route("/hotspot", func(r chi.Router) {
+			r.Get("/status", s.handleHotspotStatus())
+		})
 
 		r.Route("/auth", func(r chi.Router) {
 			r.Post("/login", s.handleLogin())
@@ -34,6 +43,7 @@ func (s *Server) routes() {
 
 		r.Route("/wifi", func(r chi.Router) {
 			r.Get("/interfaces", s.handleWifiInterfaces())
+			r.Get("/status", s.handleWifiStatus()) // upstream wifi client link
 			r.Post("/roles", s.handleWifiSetRoles())
 			r.Get("/scan", s.handleWifiScan())
 			r.Post("/connect", s.handleWifiConnect())

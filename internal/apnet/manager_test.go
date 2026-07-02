@@ -71,9 +71,10 @@ func TestApplyAPRendersFilesAndConverges(t *testing.T) {
 		t.Errorf("unmanaged.conf wrong:\n%s", unmanaged)
 	}
 
-	// It should have restarted both services and checked they're active.
-	assertRan(t, fake, "systemctl restart hostapd")
-	assertRan(t, fake, "systemctl is-active hostapd")
+	// It should have restarted both services and checked they're active. hostapd
+	// runs under our own unit (see hostapdUnit).
+	assertRan(t, fake, "systemctl restart portable-router-hostapd")
+	assertRan(t, fake, "systemctl is-active portable-router-hostapd")
 	assertRan(t, fake, "systemctl restart dnsmasq")
 }
 

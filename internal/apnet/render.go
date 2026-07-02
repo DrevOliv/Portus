@@ -21,6 +21,8 @@ func renderHostapd(w config.Wifi) string {
 	return fmt.Sprintf(`# Managed by portable-router — do not edit by hand.
 interface=%s
 driver=nl80211
+ctrl_interface=/var/run/hostapd
+ctrl_interface_group=0
 ssid=%s
 hw_mode=g
 channel=6

@@ -10,25 +10,28 @@ import "path/filepath"
 // the real /etc locations; tests and the dev server point them at a temp dir so
 // nothing touches the host.
 type Paths struct {
-	HostapdConf string // hostapd's config
-	DnsmasqConf string // dnsmasq drop-in for the AP's DHCP range
-	NMUnmanaged string // NetworkManager drop-in marking the AP iface unmanaged
+	HostapdConf   string // hostapd's config
+	DnsmasqConf   string // dnsmasq drop-in for the AP's DHCP range
+	NMUnmanaged   string // NetworkManager drop-in marking the AP iface unmanaged
+	DnsmasqLeases string // dnsmasq's DHCP lease database (read to list AP clients)
 }
 
 // DefaultPaths returns the real on-Pi locations.
 func DefaultPaths() Paths {
 	return Paths{
-		HostapdConf: "/etc/hostapd/hostapd.conf",
-		DnsmasqConf: "/etc/dnsmasq.d/portable-router.conf",
-		NMUnmanaged: "/etc/NetworkManager/conf.d/unmanaged.conf",
+		HostapdConf:   "/etc/hostapd/hostapd.conf",
+		DnsmasqConf:   "/etc/dnsmasq.d/portable-router.conf",
+		NMUnmanaged:   "/etc/NetworkManager/conf.d/unmanaged.conf",
+		DnsmasqLeases: "/var/lib/misc/dnsmasq.leases", // dnsmasq's default lease file
 	}
 }
 
 // PathsUnder roots all the config files under dir, for dev/tests.
 func PathsUnder(dir string) Paths {
 	return Paths{
-		HostapdConf: filepath.Join(dir, "hostapd/hostapd.conf"),
-		DnsmasqConf: filepath.Join(dir, "dnsmasq.d/portable-router.conf"),
-		NMUnmanaged: filepath.Join(dir, "NetworkManager/conf.d/unmanaged.conf"),
+		HostapdConf:   filepath.Join(dir, "hostapd/hostapd.conf"),
+		DnsmasqConf:   filepath.Join(dir, "dnsmasq.d/portable-router.conf"),
+		NMUnmanaged:   filepath.Join(dir, "NetworkManager/conf.d/unmanaged.conf"),
+		DnsmasqLeases: filepath.Join(dir, "dnsmasq.leases"),
 	}
 }

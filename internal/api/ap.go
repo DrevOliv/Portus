@@ -94,3 +94,53 @@ func (s *Server) handleAPStop() http.HandlerFunc {
 		respondJSON(w, http.StatusOK, map[string]string{"status": "ap stopped"})
 	}
 }
+
+// hotspotStatusResponse is the live access-point view: config plus whether it's
+// actually broadcasting and how many clients are connected.
+type hotspotStatusResponse struct {
+	Running bool   `json:"running"`
+	SSID    string `json:"ssid"`
+	Iface   string `json:"iface"`
+	Country string `json:"country"`
+	Clients int    `json:"clients"`
+}
+
+// handleHotspotStatus: GET /api/hotspot/status
+func (s *Server) handleHotspotStatus() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+
+		cfg := s.cfg.Get().Wifi
+		resp := hotspotStatusResponse{
+			Running: s.ap.Running(ctx),
+			SSID:    cfg.ApSSID,
+			Iface:   cfg.ApIface,
+			Country: cfg.Country,
+		}
+		// Client count from hostapd's associated stations (live); best-effort, so
+		// a query error doesn't fail the whole status call.
+		if stations, err := s.ap.Stations(ctx, cfg.ApIface); err != nil {
+			s.log.Warn("reading AP stations failed", "err", err)
+		} else {
+			resp.Clients = len(stations)
+		}
+		respondJSON(w, http.StatusOK, resp)
+	}
+}
+
+// handleDevices: GET /api/devices — the devices currently connected to the AP,
+// from dnsmasq's DHCP leases.
+func (s *Server) handleDevices() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+
+		devices, err := s.ap.ConnectedDevices(ctx, s.cfg.Get().Wifi.ApIface)
+		if err != nil {
+			respondError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		respondJSON(w, http.StatusOK, devices)
+	}
+}

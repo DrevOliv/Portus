@@ -25,6 +25,32 @@ type Interface struct {
 	APCapable bool   `json:"ap_capable"` // radio can run as an access point
 }
 
+// UplinkLink is one internet-capable link (ethernet or a wifi client), with
+// enough to render "which uplink is the Pi using and are the others available".
+type UplinkLink struct {
+	Iface   string `json:"iface"`
+	Type    string `json:"type"`    // "ethernet" | "wifi"
+	State   string `json:"state"`   // "connected" | "disconnected" | "unavailable" | "unmanaged" | ...
+	Carrier bool   `json:"carrier"` // ethernet: cable present (always true for an associated wifi link)
+	SSID    string `json:"ssid"`    // wifi: currently-joined network, "" otherwise
+	Signal  int    `json:"signal"`  // wifi: 0–100, 0 otherwise
+	IPv4    string `json:"ipv4"`    // primary IPv4 address, "" if none
+	Primary bool   `json:"primary"` // true if this link owns the default route
+}
+
+// Uplink is the router's connection to the internet: which link is primary
+// (owns the default route) plus every candidate link's live state. Derived from
+// NetworkManager's PrimaryConnection, so it reflects the actual routing choice
+// (e.g. ethernet preferred over wifi by route metric).
+type Uplink struct {
+	Active  string       `json:"active"` // "ethernet" | "wifi" | "none"
+	Iface   string       `json:"iface"`  // primary link's interface
+	SSID    string       `json:"ssid"`   // primary link's network, if wifi
+	IPv4    string       `json:"ipv4"`   // primary link's IPv4 address
+	Gateway string       `json:"gateway"`
+	Links   []UplinkLink `json:"links"`
+}
+
 // Backend is everything the app needs from NetworkManager. Both the real D-Bus
 // backend and the fake satisfy it.
 type Backend interface {
@@ -41,6 +67,9 @@ type Backend interface {
 	// EnsureWirelessEnabled turns on NetworkManager's soft WiFi switch if it's
 	// off. Called at boot so wifi devices are available to scan/connect.
 	EnsureWirelessEnabled(ctx context.Context) error
+	// Uplink reports the router's internet connection: which link is primary
+	// (owns the default route) and the live state of every candidate link.
+	Uplink(ctx context.Context) (Uplink, error)
 }
 
 // PickRoles chooses default role assignments from the detected interfaces, used
