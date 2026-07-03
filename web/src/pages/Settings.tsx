@@ -42,7 +42,7 @@ export function Settings({ onLogout }: { onLogout: () => void }) {
       <PageHeader title="Settings" subtitle="Device and account." />
 
       <Card>
-        <CardHeader icon={<IconSettings />} title="Device" subtitle="This portable router." action={<StatusPill tone="good" pulse>Set up</StatusPill>} />
+        <CardHeader icon={<IconSettings />} title="Device" subtitle="This Portus." action={<StatusPill tone="good" pulse>Set up</StatusPill>} />
         <div className="divide-y divide-hairline">
           <DataRow label="Hotspot" value={hs?.ssid || "…"} />
           <DataRow label="AP interface" value={hs?.iface || "…"} mono />

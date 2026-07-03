@@ -11,4 +11,4 @@ web/node_modules/
 web/dist/
 
 # a locally-staged binary must not leak into the context
-deploy/pi-gen/stage-portable-router/01-portable-router/files/portable-router
+deploy/pi-gen/stage-portus/01-portus/files/portus

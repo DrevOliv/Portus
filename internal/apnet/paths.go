@@ -20,7 +20,7 @@ type Paths struct {
 func DefaultPaths() Paths {
 	return Paths{
 		HostapdConf:   "/etc/hostapd/hostapd.conf",
-		DnsmasqConf:   "/etc/dnsmasq.d/portable-router.conf",
+		DnsmasqConf:   "/etc/dnsmasq.d/portus.conf",
 		NMUnmanaged:   "/etc/NetworkManager/conf.d/unmanaged.conf",
 		DnsmasqLeases: "/var/lib/misc/dnsmasq.leases", // dnsmasq's default lease file
 	}
@@ -30,7 +30,7 @@ func DefaultPaths() Paths {
 func PathsUnder(dir string) Paths {
 	return Paths{
 		HostapdConf:   filepath.Join(dir, "hostapd/hostapd.conf"),
-		DnsmasqConf:   filepath.Join(dir, "dnsmasq.d/portable-router.conf"),
+		DnsmasqConf:   filepath.Join(dir, "dnsmasq.d/portus.conf"),
 		NMUnmanaged:   filepath.Join(dir, "NetworkManager/conf.d/unmanaged.conf"),
 		DnsmasqLeases: filepath.Join(dir, "dnsmasq.leases"),
 	}

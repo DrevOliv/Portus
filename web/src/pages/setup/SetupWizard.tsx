@@ -36,7 +36,7 @@ export function SetupWizard({ status, onComplete }: { status: SetupStatus; onCom
   const [draft, setDraft] = useState<Draft>({
     adminPassword: "",
     confirm: "",
-    apSSID: "PortableRouter",
+    apSSID: "Portus",
     apPassword: "",
     apIface: status.defaults.ap_iface || apChoices[0].name,
     country: "",
@@ -115,7 +115,7 @@ export function SetupWizard({ status, onComplete }: { status: SetupStatus; onCom
     <SplashLayout
       eyebrow="First-time setup"
       title="Let's get you online"
-      subtitle="A few quick steps to configure your portable router."
+      subtitle="A few quick steps to configure your Portus."
     >
       <div className="rounded-2xl border border-hairline bg-surface/70 p-5 sm:p-6">
         <Stepper step={step} />

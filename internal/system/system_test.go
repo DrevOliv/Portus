@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"portable-router/internal/sysops"
+	"portus/internal/sysops"
 )
 
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }

@@ -43,8 +43,8 @@ go.work.sum
 /web/node_modules/
 
 # pi-gen staged artifacts
-deploy/pi-gen/stage-portable-router/01-portable-router/files/portable-router
-deploy/pi-gen/stage-portable-router/01-portable-router/files/portable-router.service
+deploy/pi-gen/stage-portus/01-portus/files/portus
+deploy/pi-gen/stage-portus/01-portus/files/portus.service
 
 # pi-gen image output
 /output/

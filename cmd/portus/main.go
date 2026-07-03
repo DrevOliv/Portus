@@ -1,4 +1,4 @@
-// Command portable-router is the production daemon. It runs on the Raspberry Pi
+// Command portus is the production daemon. It runs on the Raspberry Pi
 // and uses the real system: NetworkManager over D-Bus, and real commands/files
 // for hostapd/dnsmasq. This file is the composition root — it wires the pieces
 // together, reconciles at boot, and serves the API.
@@ -13,17 +13,19 @@ import (
 	"syscall"
 	"time"
 
-	"portable-router/internal/api"
-	"portable-router/internal/apnet"
-	"portable-router/internal/config"
-	"portable-router/internal/sysops"
-	"portable-router/internal/system"
-	"portable-router/internal/tailscale"
-	"portable-router/internal/wifi"
+	"portus/internal/api"
+	"portus/internal/apnet"
+	"portus/internal/config"
+	"portus/internal/jobs"
+	"portus/internal/storage"
+	"portus/internal/sysops"
+	"portus/internal/system"
+	"portus/internal/tailscale"
+	"portus/internal/wifi"
 )
 
 const (
-	defaultDataPath  = "/var/lib/portable-router/data.json"
+	defaultDataPath  = "/var/lib/portus/data.json"
 	defaultAdminUser = "admin"
 )
 
@@ -42,7 +44,7 @@ func run() error {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 	// --- wiring: build the real dependencies ---
-	dataPath := os.Getenv("PORTABLE_ROUTER_DATA_FILE_PATH")
+	dataPath := os.Getenv("PORTUS_DATA_FILE_PATH")
 	if dataPath == "" {
 		dataPath = defaultDataPath
 	}
@@ -58,15 +60,24 @@ func run() error {
 
 	ap := apnet.NewManager(sysops.Exec{}, wifiBackend, apnet.DefaultPaths(), log)
 
-	adminUser := os.Getenv("PORTABLE_ROUTER_ADMIN_USER")
+	adminUser := os.Getenv("PORTUS_ADMIN_USER")
 	if adminUser == "" {
 		adminUser = defaultAdminUser
 	}
 	sys := system.New(sysops.Exec{}, adminUser, log)
 
-	ts := tailscale.NewLocalClient(os.Getenv("PORTABLE_ROUTER_TAILSCALE_SOCKET"))
+	ts := tailscale.NewLocalClient(os.Getenv("PORTUS_TAILSCALE_SOCKET"))
 
-	srv := api.New(log, store, wifiBackend, ap, sys, ts)
+	// Backup job manager: runs rsync jobs one at a time, reading the persistent
+	// rsync settings from the config on each run. Bound to ctx so a shutdown
+	// stops any running job.
+	jobMgr := jobs.NewManager(ctx, sysops.Exec{}, rsyncSettings(store), log)
+
+	// Storage service: lists/mounts drives and browses folders. "" mount base
+	// means the default (/mnt).
+	storageSvc := storage.New(sysops.Exec{}, "")
+
+	srv := api.New(log, store, wifiBackend, ap, sys, ts, jobMgr, storageSvc)
 
 	// --- boot reconcile: bring the system to its desired state ---
 	reconcileCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -80,4 +91,17 @@ func run() error {
 
 	// --- serve until a shutdown signal ---
 	return api.Serve(ctx, log, ":8080", srv)
+}
+
+// rsyncSettings adapts the persistent config into the jobs package's Settings,
+// read fresh on each run so a settings change takes effect without a restart.
+func rsyncSettings(store *config.Store) func() jobs.Settings {
+	return func() jobs.Settings {
+		rs := store.Get().Rsync
+		return jobs.Settings{
+			Flags:   rs.Flags,
+			BwLimit: rs.BwLimit,
+			Server:  jobs.Server{Host: rs.Server.Host, User: rs.Server.User, Port: rs.Server.Port},
+		}
+	}
 }

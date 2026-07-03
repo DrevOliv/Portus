@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare a Raspberry Pi OS (Bookworm, arm64) system to run the portable-router
+# Prepare a Raspberry Pi OS (Bookworm, arm64) system to run the portus
 # daemon manually. Installs the packages the daemon drives and gets them out of
 # its way (the daemon starts hostapd/dnsmasq itself; systemd must not).
 #
@@ -7,7 +7,7 @@
 #   sudo bash prepare-pi.sh
 #
 # Then run the daemon:
-#   sudo ./portable-router
+#   sudo ./portus
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then
@@ -40,5 +40,5 @@ sysctl --system >/dev/null
 
 echo
 echo "==> done. Start the daemon with:"
-echo "      sudo ./portable-router"
+echo "      sudo ./portus"
 echo "    then browse to http://<pi-ip>:8080 and complete setup."

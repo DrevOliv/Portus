@@ -1,9 +1,9 @@
 {
-  "name": "portable-router-web",
+  "name": "portus-web",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Single-page UI for Portable Router, embedded into the Go binary.",
+  "description": "Single-page UI for Portus, embedded into the Go binary.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

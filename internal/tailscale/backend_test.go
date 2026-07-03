@@ -9,7 +9,7 @@ import (
 // offer to be exit nodes (one active), and one peer that doesn't.
 const sampleStatus = `{
   "BackendState": "Running",
-  "Self": { "HostName": "portable-router", "Online": true, "TailscaleIPs": ["100.100.100.100"] },
+  "Self": { "HostName": "portus", "Online": true, "TailscaleIPs": ["100.100.100.100"] },
   "Peer": {
     "aaa": { "HostName": "office-gw",   "Online": true,  "ExitNodeOption": true,  "ExitNode": true,  "TailscaleIPs": ["100.64.0.2"] },
     "bbb": { "HostName": "home-server", "Online": true,  "ExitNodeOption": true,  "ExitNode": false, "TailscaleIPs": ["100.64.0.1"] },
@@ -24,7 +24,7 @@ func TestToStatusParsesExitNodes(t *testing.T) {
 	}
 	st := raw.toStatus()
 
-	if st.BackendState != "Running" || !st.Online || st.Self != "portable-router" {
+	if st.BackendState != "Running" || !st.Online || st.Self != "portus" {
 		t.Errorf("self/state wrong: %+v", st)
 	}
 	// Only the two ExitNodeOption peers, sorted by hostname (home-server, office-gw).

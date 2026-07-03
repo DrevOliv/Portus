@@ -1,4 +1,4 @@
-# Potable Router
+# Portus
 
 A single static Go daemon that turns a Raspberry Pi into a travel router: it
 owns all system state (Wi-Fi AP, upstream connection, NAT, drives) and serves
@@ -21,17 +21,17 @@ difference is which command runner gets injected:
 | Binary | Command | Use | Runner | Touches the system? |
 |--------|---------|-----|--------|---------------------|
 | **dev**  | `go run ./cmd/dev`             | development & testing on your laptop | fake (canned output) | No |
-| **prod** | `go run ./cmd/portable-router` | the real daemon on the Raspberry Pi  | real (`nmcli`, `iw`, …) | Yes |
+| **prod** | `go run ./cmd/portus` | the real daemon on the Raspberry Pi  | real (`nmcli`, `iw`, …) | Yes |
 
 Because the server talks to the OS only through a `sysops.Runner` interface,
-`cmd/dev` swaps in a fake and the whole app runs anywhere; `cmd/portable-router`
+`cmd/dev` swaps in a fake and the whole app runs anywhere; `cmd/portus`
 swaps in the real one and actually configures the Pi. You develop against `dev`,
 then deploy `prod`.
 
 ## Project layout
 
 ```
-cmd/portable-router/   PROD daemon — runs on the Pi, uses real system commands
+cmd/portus/   PROD daemon — runs on the Pi, uses real system commands
 cmd/dev/               DEV server — runs anywhere, fakes system commands
 internal/api/          HTTP server: chi router, handlers, JSON responses
 internal/config/       desired-state config document + atomic store
@@ -100,7 +100,7 @@ On the Pi (or any Linux host with the system tools installed), the production
 binary uses the real command runner and actually mutates system state:
 
 ```bash
-go run ./cmd/portable-router
+go run ./cmd/portus
 ```
 
 ## Tests

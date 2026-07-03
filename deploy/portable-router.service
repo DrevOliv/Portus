@@ -1,6 +1,6 @@
 [Unit]
-Description=Portable Router daemon
-Documentation=https://github.com/oliverdrevet/portable-router
+Description=Portus daemon
+Documentation=https://github.com/oliverdrevet/portus
 # We talk to NetworkManager over D-Bus and rely on it having read the
 # unmanaged.conf drop-in before we start hostapd, so order after it.
 After=NetworkManager.service network.target
@@ -8,7 +8,7 @@ Wants=NetworkManager.service
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/portable-router
+ExecStart=/usr/local/bin/portus
 Restart=always
 RestartSec=2
 

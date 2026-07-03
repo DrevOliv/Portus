@@ -68,6 +68,31 @@ func (s *Server) routes() {
 			r.Post("/exit-node", s.handleTailscaleExitNode())
 			r.Post("/accept-routes", s.handleTailscaleAcceptRoutes())
 		})
+
+		// Backup (rsync) jobs and their global settings. Settings persist in the
+		// config; jobs are ephemeral, run-once, and polled for live progress.
+		r.Route("/sync", func(r chi.Router) {
+			r.Get("/settings", s.handleSyncSettings())
+			r.Put("/settings", s.handleSyncSetSettings())
+
+			r.Get("/jobs", s.handleSyncListJobs())
+			r.Post("/jobs", s.handleSyncCreateJob())
+			r.Route("/jobs/{id}", func(r chi.Router) {
+				r.Get("/", s.handleSyncGetJob())
+				r.Delete("/", s.handleSyncRemoveJob())
+				r.Post("/cancel", s.handleSyncCancelJob())
+				r.Post("/retry", s.handleSyncRetryJob())
+			})
+
+			// Storage: attached drives (list/mount/unmount) and folder browsing
+			// on both sides (local source, remote destination).
+			r.Get("/drives", s.handleDrives())
+			r.Post("/drives/mount", s.handleMountDrive())
+			r.Post("/drives/unmount", s.handleUnmountDrive())
+			r.Get("/browse", s.handleBrowse())
+			r.Get("/browse/remote", s.handleBrowseRemote())
+			r.Post("/browse/remote/mkdir", s.handleRemoteMkdir())
+		})
 	})
 
 	// Everything not under /api is the single-page app (served from the embedded

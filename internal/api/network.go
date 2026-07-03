@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"portable-router/internal/wifi"
+	"portus/internal/wifi"
 )
 
 // handleNetworkStatus: GET /api/network/status — which uplink the router is

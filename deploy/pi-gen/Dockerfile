@@ -2,8 +2,8 @@
 # flashable Raspberry Pi image with pi-gen — all inside Docker.
 #
 # Build context is the repo root:
-#   docker build -f deploy/pi-gen/Dockerfile -t portable-router-image .
-#   docker run --rm --privileged -v "$PWD/output:/pi-gen/deploy" portable-router-image
+#   docker build -f deploy/pi-gen/Dockerfile -t portus-image .
+#   docker run --rm --privileged -v "$PWD/output:/pi-gen/deploy" portus-image
 #
 # (or just `make image`)
 
@@ -27,7 +27,7 @@ COPY . .
 # web/dist held in the build context (it's git-ignored / .dockerignore'd).
 COPY --from=webbuild /web/dist ./web/dist
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
-    go build -o /out/portable-router ./cmd/portable-router
+    go build -o /out/portable-router ./cmd/portus
 
 # --- Stage 2: pi-gen build environment -------------------------------------
 # Match the target release so debootstrap knows the "trixie" suite.

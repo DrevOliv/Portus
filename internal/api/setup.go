@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"portable-router/internal/auth"
-	"portable-router/internal/config"
-	"portable-router/internal/wifi"
+	"portus/internal/auth"
+	"portus/internal/config"
+	"portus/internal/wifi"
 )
 
 // gate guards the API in two phases:

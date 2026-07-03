@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"portable-router/internal/config"
+	"portus/internal/config"
 )
 
 // rolesRequest changes which interfaces fill the AP and upstream roles.

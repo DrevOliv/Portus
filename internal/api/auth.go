@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"portable-router/internal/auth"
+	"portus/internal/auth"
 )
 
 // sessionCookie is the cookie holding the login session token.

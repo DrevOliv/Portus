@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"portable-router/internal/sysops"
+	"portus/internal/sysops"
 )
 
 // Service performs system operations via the command runner.

@@ -1,7 +1,7 @@
-# pi-gen build config for the portable-router image.
+# pi-gen build config for the portus image.
 # Use with the arm64 branch of pi-gen (produces 64-bit images).
 
-IMG_NAME='portable-router'
+IMG_NAME='portus'
 # Must match the pi-gen arm64 branch's intended release (its stage files ship
 # release-specific apt keyrings — a mismatch breaks apt in stage0).
 RELEASE='trixie'

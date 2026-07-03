@@ -23,7 +23,7 @@ func NewFakeBackend() *FakeBackend {
 		StatusValue: Status{
 			BackendState: "Running",
 			Online:       true,
-			Self:         "portable-router",
+			Self:         "portus",
 			ExitNode:     "",
 			ExitNodes: []ExitNode{
 				{HostName: "home-server", IP: "100.64.0.1", Online: true},

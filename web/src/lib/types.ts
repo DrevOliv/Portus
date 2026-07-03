@@ -99,3 +99,64 @@ export interface TailscaleStatus {
   accept_routes: boolean;
   exit_nodes: TailscaleExitNode[];
 }
+
+// --- backup / sync (mirror internal/jobs and internal/storage) ---
+
+export interface RsyncServer {
+  host: string;
+  user: string;
+  port: number; // 0 => ssh default (22)
+}
+
+// The persistent rsync settings: flags + bandwidth cap + destination server.
+export interface RsyncSettings {
+  flags: string[];
+  bwlimit: string; // rsync --bwlimit value, e.g. "5m"; "" = unlimited
+  server: RsyncServer;
+}
+
+export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+
+export interface JobProgress {
+  percent: number; // 0–100
+  bytes: number;
+  speed: string; // e.g. "1.20MB/s"
+}
+
+// An ephemeral, run-once backup job with its live state.
+export interface SyncJob {
+  id: string;
+  name: string;
+  type: string; // "rsync"
+  source: string; // absolute path on the Pi
+  dest_path: string; // folder on the destination server
+  state: JobState;
+  progress: JobProgress;
+  log: string[];
+  error?: string;
+  exit_code: number;
+  created_at: string;
+  started_at?: string;
+  ended_at?: string;
+}
+
+export interface Drive {
+  name: string; // e.g. "sda1"
+  path: string; // e.g. "/dev/sda1"
+  size: string; // human-readable
+  fstype: string;
+  label: string; // volume label (for display)
+  mountpoint: string; // "" if not mounted
+}
+
+export interface BrowseEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+}
+
+export interface BrowseListing {
+  path: string;
+  parent: string; // "" when at the root
+  entries: BrowseEntry[];
+}

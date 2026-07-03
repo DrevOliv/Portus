@@ -3,10 +3,14 @@
 // ApiError carrying the server's {"error": "..."} message so the UI can show it.
 
 import type {
+  BrowseListing,
   ConnectedDevice,
+  Drive,
   HotspotStatus,
+  RsyncSettings,
   SetupRequest,
   SetupStatus,
+  SyncJob,
   TailscaleStatus,
   Uplink,
   WifiInterface,
@@ -51,6 +55,8 @@ async function request<T>(
 
 const get = <T>(path: string) => request<T>("GET", path);
 const post = <T>(path: string, body?: unknown) => request<T>("POST", path, body);
+const put = <T>(path: string, body?: unknown) => request<T>("PUT", path, body);
+const del = <T>(path: string) => request<T>("DELETE", path);
 
 export const api = {
   health: () => get<{ status: string }>("/api/health"),
@@ -109,5 +115,30 @@ export const api = {
       post<{ exit_node: string }>("/api/tailscale/exit-node", { ip }),
     setAcceptRoutes: (enabled: boolean) =>
       post<{ accept_routes: boolean }>("/api/tailscale/accept-routes", { enabled }),
+  },
+
+  // Backup jobs, their persistent rsync settings, and the storage (drives +
+  // folder browsing) behind picking a source and destination.
+  sync: {
+    settings: () => get<RsyncSettings>("/api/sync/settings"),
+    setSettings: (s: RsyncSettings) => put<RsyncSettings>("/api/sync/settings", s),
+
+    jobs: () => get<SyncJob[]>("/api/sync/jobs"),
+    job: (id: string) => get<SyncJob>(`/api/sync/jobs/${id}`),
+    createJob: (body: { name: string; source: string; dest_path: string }) =>
+      post<SyncJob>("/api/sync/jobs", body),
+    cancelJob: (id: string) => post<{ status: string }>(`/api/sync/jobs/${id}/cancel`),
+    retryJob: (id: string) => post<SyncJob>(`/api/sync/jobs/${id}/retry`),
+    removeJob: (id: string) => del<void>(`/api/sync/jobs/${id}`),
+
+    drives: () => get<Drive[]>("/api/sync/drives"),
+    mount: (device: string) => post<{ mountpoint: string }>("/api/sync/drives/mount", { device }),
+    unmount: (device: string) => post<{ status: string }>("/api/sync/drives/unmount", { device }),
+
+    browse: (path: string) =>
+      get<BrowseListing>(`/api/sync/browse?path=${encodeURIComponent(path)}`),
+    browseRemote: (path: string) =>
+      get<BrowseListing>(`/api/sync/browse/remote?path=${encodeURIComponent(path)}`),
+    remoteMkdir: (path: string) => post<{ path: string }>("/api/sync/browse/remote/mkdir", { path }),
   },
 };

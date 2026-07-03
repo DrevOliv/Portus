@@ -1,4 +1,4 @@
-# Building the portable-router image
+# Building the portus image
 
 Everything is automated in one Docker image (`Dockerfile`): it compiles the
 arm64 daemon and then builds the flashable Raspberry Pi OS image with pi-gen —
@@ -9,7 +9,7 @@ Docker.
 Run from the **repo root** (the build context must be the repo root):
 
 ```bash
-docker build -f deploy/pi-gen/Dockerfile -t portable-router-image .
+docker build -f deploy/pi-gen/Dockerfile -t portus-image .
 ```
 
 This compiles the daemon (Go stage) and prepares the pi-gen environment with our
@@ -21,7 +21,7 @@ to receive the image:
 
 ```bash
 mkdir -p output
-docker run --rm --privileged -v "$PWD/output:/pi-gen/deploy" portable-router-image
+docker run --rm --privileged -v "$PWD/output:/pi-gen/deploy" portus-image
 ```
 
 The build takes a while (it debootstraps a full OS). When it finishes, the
@@ -36,9 +36,9 @@ first-boot config is a planned enhancement.)
 
 ## What the image contains
 - packages: `hostapd dnsmasq network-manager iw iptables rfkill` + `tailscale`
-- `/usr/local/bin/portable-router` + its systemd unit (enabled), `ip_forward=1`
+- `/usr/local/bin/portus` + its systemd unit (enabled), `ip_forward=1`
 - hostapd unmasked; hostapd/dnsmasq autostart disabled (the daemon drives them)
-- `NetworkManager`, `tailscaled`, and `portable-router` enabled at boot
+- `NetworkManager`, `tailscaled`, and `portus` enabled at boot
 - an `admin` user in the sudo group (from `FIRST_USER_NAME` in `config`)
 
 ## Notes

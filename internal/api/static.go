@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"portable-router/web"
+	"portus/web"
 )
 
 // spaHandler serves the embedded single-page app. Real files (index.html, the

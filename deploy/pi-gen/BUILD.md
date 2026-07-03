@@ -1,6 +1,6 @@
 # Image build process & configuration reference
 
-This explains, step by step, how a flashable `portable-router` image is produced
+This explains, step by step, how a flashable `portus` image is produced
 and documents **every** file and setting the build adds to the OS. It's a
 companion to `README.md` (which is the short how-to).
 
@@ -14,7 +14,7 @@ docker build                                            docker run --privileged
 │ Stage 1a (node)  build web UI ──┐    │    │ Stage 2 image (debian + pi-gen)      │
 │ Stage 1b (golang) go build ◀────┘    │──▶ │  pi-gen ./build.sh                   │
 │   → static arm64 binary (UI embedded)│    │   stage0 → stage1 → stage2 →         │
-└──────────────────────────────────────┘    │   stage-portable-router → .img       │
+└──────────────────────────────────────┘    │   stage-portus → .img       │
                                             └──────────────────────────────────────┘
                                                              │
                                                              ▼
@@ -45,7 +45,7 @@ Multi-stage:
   so `go:embed` bakes the SPA into the binary — independent of whatever `web/dist`
   was in the build context (it's `.dockerignore`'d).
 - `go build` with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64`.
-- Produces a **static** arm64 binary (`/out/portable-router`) with the web UI
+- Produces a **static** arm64 binary (`/out/portus`) with the web UI
   embedded — no libc/runtime dependency, so it runs on the Pi image unchanged.
 
 **Stage 2 — `imgbuild` (`FROM debian:trixie`)**  (matches the target release)
@@ -73,9 +73,9 @@ pi-gen builds an image as a series of **stages**, each layered on the previous:
 | stage0 | bootstrap: minimal Debian rootfs |
 | stage1 | truly minimal boot |
 | stage2 | **Raspberry Pi OS Lite** (our base) |
-| stage-portable-router | **our custom stage** (adds the router) |
+| stage-portus | **our custom stage** (adds the router) |
 
-Within a stage, **sub-stage** directories (e.g. `01-portable-router/`) run in
+Within a stage, **sub-stage** directories (e.g. `01-portus/`) run in
 name order. Inside each, files run by convention:
 - `NN-packages` — apt packages to install.
 - `NN-run.sh` — a script run on the **host**, with `${ROOTFS_DIR}` pointing at
@@ -95,7 +95,7 @@ Two marker files in our stage:
 
 | Setting | Value | Meaning |
 |---|---|---|
-| `IMG_NAME` | `portable-router` | base name of the output image |
+| `IMG_NAME` | `portus` | base name of the output image |
 | `RELEASE` | `trixie` | Debian/RPi OS release (must match the pi-gen arm64 branch) |
 | `TARGET_HOSTNAME` | `router` | the Pi's hostname (`router.local`) |
 | `FIRST_USER_NAME` | `admin` | **the login/admin account**, created in the `sudo` group. The daemon later sets this user's password to the web admin password. |
@@ -104,15 +104,15 @@ Two marker files in our stage:
 | `LOCALE_DEFAULT` | `en_US.UTF-8` | system locale |
 | `KEYBOARD_KEYMAP` / `KEYBOARD_LAYOUT` | `us` / `English (US)` | console keyboard |
 | `TIMEZONE_DEFAULT` | `Etc/UTC` | timezone |
-| `STAGE_LIST` | `stage0 stage1 stage2 ./stage-portable-router` | which stages to build (Lite + ours; no desktop) |
+| `STAGE_LIST` | `stage0 stage1 stage2 ./stage-portus` | which stages to build (Lite + ours; no desktop) |
 
 ---
 
 ## 5. Everything our custom stage adds
 
-### 5.1 Packages — `01-portable-router/00-packages`
+### 5.1 Packages — `01-portus/00-packages`
 Installed with apt into the image. **Must live inside the numbered sub-stage
-directory** (`01-portable-router/`) — pi-gen only reads `*-packages` files from
+directory** (`01-portus/`) — pi-gen only reads `*-packages` files from
 sub-stages, so a list at the stage root is silently ignored (nothing installs).
 
 | Package | Why |
@@ -127,24 +127,24 @@ sub-stages, so a list at the stage root is silently ignored (nothing installs).
 
 (`tailscale` is **not** here — it's added from its own repo in 5.4.)
 
-### 5.2 Files installed — `01-portable-router/00-run.sh` (host)
+### 5.2 Files installed — `01-portus/00-run.sh` (host)
 Copies these files into the image rootfs:
 
 | Source (`files/`) | Destination in image | Purpose |
 |---|---|---|
-| `portable-router` | `/usr/local/bin/portable-router` (0755) | the daemon binary |
-| `portable-router.service` | `/etc/systemd/system/portable-router.service` (0644) | its systemd unit |
-| `portable-router-hostapd.service` | `/etc/systemd/system/portable-router-hostapd.service` (0644) | our own hostapd unit (see 5.3) |
-| `99-portable-router.conf` | `/etc/sysctl.d/99-portable-router.conf` (0644) | kernel sysctl |
+| `portus` | `/usr/local/bin/portus` (0755) | the daemon binary |
+| `portus.service` | `/etc/systemd/system/portus.service` (0644) | its systemd unit |
+| `portus-hostapd.service` | `/etc/systemd/system/portus-hostapd.service` (0644) | our own hostapd unit (see 5.3) |
+| `99-portus.conf` | `/etc/sysctl.d/99-portus.conf` (0644) | kernel sysctl |
 
-`99-portable-router.conf` contains:
+`99-portus.conf` contains:
 ```
 net.ipv4.ip_forward=1
 ```
 This enables IP forwarding at boot so the Pi can route/NAT traffic between the AP
 and the upstream.
 
-### 5.3 Service setup — `01-portable-router/01-run-chroot.sh` (in image)
+### 5.3 Service setup — `01-portus/01-run-chroot.sh` (in image)
 Runs `systemctl` inside the image to set boot behavior:
 
 | Command | Why |
@@ -152,9 +152,9 @@ Runs `systemctl` inside the image to set boot behavior:
 | `systemctl mask hostapd` | we run hostapd via our own unit; mask the stock one so it can never start and grab the interface |
 | `systemctl disable dnsmasq` | the daemon owns dnsmasq's lifecycle — it must not auto-start |
 | `systemctl enable NetworkManager` | the network stack must be up at boot |
-| `systemctl enable portable-router` | our daemon starts at boot |
+| `systemctl enable portus` | our daemon starts at boot |
 
-hostapd runs under **our own unit**, `portable-router-hostapd.service`
+hostapd runs under **our own unit**, `portus-hostapd.service`
 (`ExecStart=/usr/sbin/hostapd /etc/hostapd/hostapd.conf`), installed in 5.2 but
 left **disabled** — the daemon starts/stops it when it applies the AP config.
 This avoids Debian's stock `hostapd.service`, which is masked by default and only
@@ -175,15 +175,15 @@ daemon never race for the interface/port.
 
 ---
 
-## 6. The systemd unit (`deploy/portable-router.service`)
+## 6. The systemd unit (`deploy/portus.service`)
 
 | Field | Value | Meaning |
 |---|---|---|
 | `After` / `Wants` | `NetworkManager.service` | start after NM (we use its D-Bus and its reading of `unmanaged.conf`) |
-| `ExecStart` | `/usr/local/bin/portable-router` | the daemon |
+| `ExecStart` | `/usr/local/bin/portus` | the daemon |
 | `Restart` / `RestartSec` | `always` / `2` | crash-only: systemd restarts it; `Reconcile` re-applies the AP on each start |
-| `Environment` | `PORTABLE_ROUTER_DATA_FILE_PATH=/var/lib/portable-router/data.json` | where the config document lives |
-| `StateDirectory` | `portable-router` | creates `/var/lib/portable-router` (0700, root) at start |
+| `Environment` | `PORTUS_DATA_FILE_PATH=/var/lib/portus/data.json` | where the config document lives |
+| `StateDirectory` | `portus` | creates `/var/lib/portus` (0700, root) at start |
 | (runs as root) | — | it writes `/etc/hostapd`, `/etc/dnsmasq.d`, calls `systemctl`, sets IPs and the admin password |
 
 Hardening (`ProtectSystem=strict` + `ReadWritePaths`, `MountFlags=shared` for USB
@@ -193,8 +193,8 @@ drives) is intentionally deferred until v1.0 is validated on hardware.
 
 ## 7. What happens on first boot
 
-1. systemd starts `NetworkManager`, `tailscaled`, and `portable-router`.
-2. The daemon loads (or creates) `/var/lib/portable-router/data.json`. On a fresh
+1. systemd starts `NetworkManager`, `tailscaled`, and `portus`.
+2. The daemon loads (or creates) `/var/lib/portus/data.json`. On a fresh
    image `SetupComplete=false`.
 3. `EnsureWirelessEnabled` turns NM's wifi radio on; `Reconcile` **skips** the AP
    (nothing configured yet) and the server listens on `:8080`.
@@ -217,8 +217,8 @@ to `./output` on the host:
 
 ```
 output/
-  image_<date>-portable-router.img
-  image_<date>-portable-router.img.xz
+  image_<date>-portus.img
+  image_<date>-portus.img.xz
 ```
 
 Flash the `.img` (or `.img.xz`) with Raspberry Pi Imager or `dd` to an SD card.

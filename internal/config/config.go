@@ -12,8 +12,30 @@ type Config struct {
 	// true once the user finishes configuring the device.
 	SetupComplete bool `json:"setup_complete"`
 
-	Auth Auth `json:"auth"`
-	Wifi Wifi `json:"wifi"`
+	Auth  Auth  `json:"auth"`
+	Wifi  Wifi  `json:"wifi"`
+	Rsync Rsync `json:"rsync"`
+}
+
+// Rsync is the persistent "rsync settings": the flags, bandwidth cap, and
+// destination server shared by every backup job. Jobs themselves are ephemeral
+// (in-memory, run-once) and are not stored here — only this shared setup is.
+type Rsync struct {
+	// Flags is the rsync flag set applied to every job. Empty means the daemon
+	// falls back to its built-in default set (jobs.DefaultFlags).
+	Flags []string `json:"flags"`
+	// BwLimit caps the transfer rate (rsync --bwlimit value, e.g. "5m"); empty
+	// is unlimited. Global because it protects the WAN uplink shared with clients.
+	BwLimit string `json:"bwlimit"`
+	// Server is the destination SSH server backups copy to.
+	Server RsyncServer `json:"server"`
+}
+
+// RsyncServer is the destination SSH endpoint for backups.
+type RsyncServer struct {
+	Host string `json:"host"`
+	User string `json:"user"`
+	Port int    `json:"port"` // 0 => ssh default (22)
 }
 
 // Auth holds the admin credentials. PasswordHash is a scrypt hash (see
@@ -43,7 +65,7 @@ func Defaults() Config {
 		Wifi: Wifi{
 			ApIface:       "wlan0",
 			UpstreamIface: "",
-			ApSSID:        "PotableRouter",
+			ApSSID:        "Portus",
 			ApPassword:    "",
 		},
 	}

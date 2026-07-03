@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"portable-router/internal/config"
-	"portable-router/internal/sysops"
+	"portus/internal/config"
+	"portus/internal/sysops"
 )
 
 // slogDiscard returns a logger that throws output away, for quiet tests.
@@ -73,8 +73,8 @@ func TestApplyAPRendersFilesAndConverges(t *testing.T) {
 
 	// It should have restarted both services and checked they're active. hostapd
 	// runs under our own unit (see hostapdUnit).
-	assertRan(t, fake, "systemctl restart portable-router-hostapd")
-	assertRan(t, fake, "systemctl is-active portable-router-hostapd")
+	assertRan(t, fake, "systemctl restart portus-hostapd")
+	assertRan(t, fake, "systemctl is-active portus-hostapd")
 	assertRan(t, fake, "systemctl restart dnsmasq")
 }
 
@@ -135,6 +135,10 @@ func (r failingActiveRunner) Run(_ context.Context, name string, args ...string)
 }
 
 func (r failingActiveRunner) RunInput(ctx context.Context, _ string, name string, args ...string) sysops.Result {
+	return r.Run(ctx, name, args...)
+}
+
+func (r failingActiveRunner) RunStream(ctx context.Context, _ func(string), name string, args ...string) sysops.Result {
 	return r.Run(ctx, name, args...)
 }
 

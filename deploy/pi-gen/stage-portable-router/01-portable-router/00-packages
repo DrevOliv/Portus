@@ -6,3 +6,4 @@ iptables
 rfkill
 ca-certificates
 curl
+rsync

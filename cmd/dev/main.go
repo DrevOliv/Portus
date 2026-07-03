@@ -1,7 +1,7 @@
 // Command dev runs the full HTTP server on your development machine, backed by
 // fakes instead of the real system (fake NetworkManager, a runner that writes
 // rendered configs to a temp dir). It has the same shape as the production
-// composition root in cmd/portable-router — only the dependencies differ.
+// composition root in cmd/portus — only the dependencies differ.
 //
 // Run it with:
 //
@@ -20,13 +20,15 @@ import (
 	"syscall"
 	"time"
 
-	"portable-router/internal/api"
-	"portable-router/internal/apnet"
-	"portable-router/internal/config"
-	"portable-router/internal/sysops"
-	"portable-router/internal/system"
-	"portable-router/internal/tailscale"
-	"portable-router/internal/wifi"
+	"portus/internal/api"
+	"portus/internal/apnet"
+	"portus/internal/config"
+	"portus/internal/jobs"
+	"portus/internal/storage"
+	"portus/internal/sysops"
+	"portus/internal/system"
+	"portus/internal/tailscale"
+	"portus/internal/wifi"
 )
 
 func main() {
@@ -43,7 +45,7 @@ func run() error {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
 	// --- wiring: build FAKE dependencies ---
-	dataPath := filepath.Join(os.TempDir(), "potable-router-dev.json")
+	dataPath := filepath.Join(os.TempDir(), "portus-dev.json")
 	store, err := config.Load(dataPath)
 	if err != nil {
 		return err
@@ -54,14 +56,52 @@ func run() error {
 
 	// A runner that "succeeds" at every command, writing rendered configs to a
 	// temp dir instead of /etc; same fake NM backend for the managed toggle.
-	etcDir := filepath.Join(os.TempDir(), "potable-router-etc")
+	etcDir := filepath.Join(os.TempDir(), "portus-etc")
 	fakeRunner := &sysops.FakeRunner{Result: sysops.Result{Success: true}}
 	ap := apnet.NewManager(fakeRunner, fakeWifi, apnet.PathsUnder(etcDir), log)
 	log.Info("dev AP config dir", "path", etcDir)
 
 	sys := system.New(fakeRunner, "admin", log)
 	ts := tailscale.NewFakeBackend()
-	srv := api.New(log, store, fakeWifi, ap, sys, ts)
+
+	// A separate fake runner for jobs that emits synthetic rsync progress lines
+	// with a small delay, so a dev backup visibly moves and can be cancelled.
+	jobRunner := &sysops.FakeRunner{
+		Result:      sysops.Result{Success: true},
+		StreamDelay: 400 * time.Millisecond,
+		StreamLines: []string{
+			"          0   0%    0.00kB/s    0:00:00",
+			"  4,194,304  25%   40.00MB/s    0:00:03",
+			" 12,582,912  60%   38.00MB/s    0:00:02",
+			" 20,971,520  95%   39.00MB/s    0:00:01",
+			" 22,020,096 100%   39.00MB/s    0:00:00 (xfr#3, to-chk=0/3)",
+		},
+	}
+	jobMgr := jobs.NewManager(ctx, jobRunner, func() jobs.Settings {
+		rs := store.Get().Rsync
+		return jobs.Settings{
+			Flags:   rs.Flags,
+			BwLimit: rs.BwLimit,
+			Server:  jobs.Server{Host: rs.Server.Host, User: rs.Server.User, Port: rs.Server.Port},
+		}
+	}, log)
+
+	// Storage with a fake runner: canned lsblk/ssh output, and a temp mount base
+	// so mounting "works" off the Pi. Local folder browsing hits the real fs.
+	storageRunner := &sysops.FakeRunner{
+		Result: sysops.Result{Success: true},
+		ResultFor: map[string]sysops.Result{
+			"lsblk": {Success: true, Stdout: `{"blockdevices":[
+			  {"name":"sda","path":"/dev/sda","size":"465.8G","fstype":null,"label":null,"mountpoint":null,
+			    "children":[{"name":"sda1","path":"/dev/sda1","size":"465.8G","fstype":"ext4","label":"SanDisk","mountpoint":"/mnt/sda1"}]},
+			  {"name":"sdb","path":"/dev/sdb","size":"32G","fstype":"vfat","label":"USB-KEY","mountpoint":null}
+			]}`},
+			"ssh": {Success: true, Stdout: "backups/\nphotos/\narchive/\nnotes.txt\n"},
+		},
+	}
+	storageSvc := storage.New(storageRunner, filepath.Join(os.TempDir(), "portus-mnt"))
+
+	srv := api.New(log, store, fakeWifi, ap, sys, ts, jobMgr, storageSvc)
 
 	// --- boot reconcile, same as prod ---
 	reconcileCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

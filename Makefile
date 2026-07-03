@@ -1,4 +1,4 @@
-BINARY := dist/portable-router
+BINARY := dist/portus
 PI ?= admin@router.local
 
 .DEFAULT_GOAL := help
@@ -21,7 +21,7 @@ ui-dev:
 
 ## build: build the SPA, then cross-compile a static arm64 binary for the Pi
 build: ui
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o $(BINARY) ./cmd/portable-router
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o $(BINARY) ./cmd/portus
 
 ## test: run all unit tests
 test:
@@ -37,10 +37,10 @@ run-dev:
 
 ## deploy: build, copy the binary to the Pi, and restart the service (PI=user@host)
 deploy: build
-	scp $(BINARY) $(PI):/tmp/portable-router
+	scp $(BINARY) $(PI):/tmp/portus
 	# -t allocates a terminal so remote sudo can prompt for the password; a single
 	# `sudo sh -c` runs both steps under one prompt.
-	ssh -t $(PI) 'sudo sh -c "install -m 755 /tmp/portable-router /usr/local/bin/portable-router && systemctl restart portable-router"'
+	ssh -t $(PI) 'sudo sh -c "install -m 755 /tmp/portus /usr/local/bin/portus && systemctl restart portus"'
 	@echo "deployed to $(PI)"
 
 ## clean: remove build artifacts

@@ -9,16 +9,16 @@ import (
 	"path/filepath"
 	"strings"
 
-	"portable-router/internal/config"
-	"portable-router/internal/sysops"
+	"portus/internal/config"
+	"portus/internal/sysops"
 )
 
 // hostapdUnit is the systemd unit that runs hostapd. We ship our own
-// (portable-router-hostapd.service, ExecStart=hostapd /etc/hostapd/hostapd.conf)
+// (portus-hostapd.service, ExecStart=hostapd /etc/hostapd/hostapd.conf)
 // rather than Debian's stock hostapd.service, which is masked by default and
 // only reads its config through the /etc/default/hostapd DAEMON_CONF indirection.
 // Owning the unit ties hostapd directly to the config we render.
-const hostapdUnit = "portable-router-hostapd"
+const hostapdUnit = "portus-hostapd"
 
 // NMController is the slice of NetworkManager the AP manager needs: toggling
 // whether NM manages an interface. The wifi.Backend (D-Bus) satisfies it, so the

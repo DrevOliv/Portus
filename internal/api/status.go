@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"portable-router/internal/wifi"
+	"portus/internal/wifi"
 )
 
 // apStatusView is the non-secret view of the access-point config (never the

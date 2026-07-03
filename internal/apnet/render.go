@@ -3,7 +3,7 @@ package apnet
 import (
 	"fmt"
 
-	"portable-router/internal/config"
+	"portus/internal/config"
 )
 
 // AP network layout. Fixed for now; could become configurable later.
@@ -18,7 +18,7 @@ const (
 // renderHostapd builds hostapd.conf from the desired-state config. Pure function
 // (config in, text out) so it can be unit-tested against golden output.
 func renderHostapd(w config.Wifi) string {
-	return fmt.Sprintf(`# Managed by portable-router — do not edit by hand.
+	return fmt.Sprintf(`# Managed by portus — do not edit by hand.
 interface=%s
 driver=nl80211
 ctrl_interface=/var/run/hostapd
@@ -40,7 +40,7 @@ wpa_passphrase=%s
 
 // renderDnsmasq builds the dnsmasq drop-in that serves DHCP on the AP subnet.
 func renderDnsmasq(apIface string) string {
-	return fmt.Sprintf(`# Managed by portable-router — do not edit by hand.
+	return fmt.Sprintf(`# Managed by portus — do not edit by hand.
 interface=%s
 bind-interfaces
 dhcp-range=%s,%s,%s,24h

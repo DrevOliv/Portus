@@ -1,4 +1,4 @@
-Portable Router API — curl commands
+Portus API — curl commands
 ===================================
 
 Set the host to your Pi first (paste this in your shell):
@@ -36,7 +36,7 @@ curl -s -X POST "http://192.168.2.2:8080/api/setup/" \
   -H 'Content-Type: application/json' \
   -d '{
     "admin_password": "supersecret",
-    "ap_ssid": "PotableRouter",
+    "ap_ssid": "Portus",
     "ap_password": "changeme123",
     "ap_iface": "wlan0",
     "upstream_iface": "wlan1",

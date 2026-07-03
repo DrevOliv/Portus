@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"portable-router/internal/wifi"
+	"portus/internal/wifi"
 )
 
 // handleWifiInterfaces lists the wireless interfaces and their AP capability:
