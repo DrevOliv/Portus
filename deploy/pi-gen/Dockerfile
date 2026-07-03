@@ -27,7 +27,7 @@ COPY . .
 # web/dist held in the build context (it's git-ignored / .dockerignore'd).
 COPY --from=webbuild /web/dist ./web/dist
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
-    go build -o /out/portable-router ./cmd/portus
+    go build -o /out/portus ./cmd/portus
 
 # --- Stage 2: pi-gen build environment -------------------------------------
 # Match the target release so debootstrap knows the "trixie" suite.
@@ -50,12 +50,12 @@ RUN apt-get update && \
     && rm -rf /var/lib/apt/lists/*
 
 # Our custom stage, config, systemd unit, and the compiled binary.
-COPY deploy/pi-gen/stage-portable-router /pi-gen/stage-portable-router
+COPY deploy/pi-gen/stage-portus /pi-gen/stage-portus
 COPY deploy/pi-gen/config /pi-gen/config
-COPY deploy/portable-router.service \
-     /pi-gen/stage-portable-router/01-portable-router/files/portable-router.service
-COPY --from=gobuild /out/portable-router \
-     /pi-gen/stage-portable-router/01-portable-router/files/portable-router
+COPY deploy/portus.service \
+     /pi-gen/stage-portus/01-portus/files/portus.service
+COPY --from=gobuild /out/portus \
+     /pi-gen/stage-portus/01-portus/files/portus
 
 # Don't also export the plain Lite image.
 RUN touch /pi-gen/stage2/SKIP_IMAGES

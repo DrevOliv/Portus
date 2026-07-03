@@ -21,4 +21,4 @@ TIMEZONE_DEFAULT='Etc/UTC'
 
 # Build only the Lite base + our custom stage (no desktop stages).
 # Point the last entry at wherever you place this stage inside pi-gen.
-STAGE_LIST='stage0 stage1 stage2 ./stage-portable-router'
+STAGE_LIST='stage0 stage1 stage2 ./stage-portus'

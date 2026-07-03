@@ -13,4 +13,4 @@ systemctl disable dnsmasq || true
 
 # The network stack + our daemon should start at boot.
 systemctl enable NetworkManager
-systemctl enable portable-router
+systemctl enable portus

@@ -35,7 +35,7 @@ rfkill unblock wlan || true
 
 # Enable IP forwarding now so NAT works once we add it (harmless otherwise).
 echo "==> enabling ip_forward"
-echo 'net.ipv4.ip_forward=1' >/etc/sysctl.d/99-portable-router.conf
+echo 'net.ipv4.ip_forward=1' >/etc/sysctl.d/99-portus.conf
 sysctl --system >/dev/null
 
 echo

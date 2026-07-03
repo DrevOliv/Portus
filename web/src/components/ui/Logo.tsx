@@ -47,7 +47,7 @@ export function Wordmark({ className }: { className?: string }) {
     <span className={cn("inline-flex items-center gap-2.5", className)}>
       <Logo className="size-6 text-accent" animate={false} />
       <span className="text-sm font-semibold tracking-tight text-fg">
-        Portable<span className="text-muted"> Router</span>
+        Portus
       </span>
     </span>
   );
