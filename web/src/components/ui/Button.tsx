@@ -47,7 +47,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       {...(rest as object)}
     >
       {loading && <Spinner className="size-4" />}
-      <span className={cn(loading && "opacity-80")}>{children}</span>
+      {/* inline-flex (not a plain inline span) keeps an icon + label on one
+          centered row instead of letting the icon wrap above the text. */}
+      <span className={cn("inline-flex items-center gap-2", loading && "opacity-80")}>{children}</span>
     </motion.button>
   );
 });

@@ -36,6 +36,7 @@ var DefaultFlags = []string{
 // and CPU-heavy on a Pi), frequent keepalives so a dropped link is noticed
 // fast, and a bounded connect timeout. Edit here to change the transport.
 var DefaultSSHOptions = []string{
+	"-o", "BatchMode=yes", // unattended: fail instead of prompting for a password
 	"-o", "Compression=no",
 	"-o", "ServerAliveInterval=5",
 	"-o", "ServerAliveCountMax=3",
@@ -122,8 +123,14 @@ func rsyncArgs(j Job, set Settings, flags []string) []string {
 	if port == 0 {
 		port = 22
 	}
-	rsh := "ssh -p " + strconv.Itoa(port) + " " + strings.Join(DefaultSSHOptions, " ")
-	args = append(args, "-e", rsh)
+	// Build the remote-shell string piecewise so it reads "ssh -p N <identity>
+	// <tuned options>" with single spaces regardless of whether an identity is
+	// configured. The identity (key + known_hosts) makes rsync authenticate as
+	// Portus; without it ssh would fall back to defaults and be denied.
+	rsh := []string{"ssh", "-p", strconv.Itoa(port)}
+	rsh = append(rsh, set.SSHOptions...)
+	rsh = append(rsh, DefaultSSHOptions...)
+	args = append(args, "-e", strings.Join(rsh, " "))
 
 	src := strings.TrimRight(j.Source, "/") + "/"
 	dst := fmt.Sprintf("%s@%s:%s", set.Server.User, set.Server.Host, j.DestPath)

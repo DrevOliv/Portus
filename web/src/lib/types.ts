@@ -54,6 +54,14 @@ export interface Uplink {
   ipv4: string;
   gateway: string;
   links: UplinkLink[];
+  internet: boolean; // true = reached the public internet, not just linked to a network
+}
+
+// The access-point settings the admin can edit (name, WPA2 passphrase, country).
+export interface ApConfig {
+  ssid: string;
+  password: string;
+  country: string;
 }
 
 export interface WifiLinkStatus {

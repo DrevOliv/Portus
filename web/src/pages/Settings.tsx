@@ -1,29 +1,331 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Card, CardHeader } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
+import { Field, PasswordField } from "../components/ui/Field";
 import { StatusPill } from "../components/ui/Status";
+import { Spinner } from "../components/ui/Spinner";
 import { Wordmark } from "../components/ui/Logo";
-import { IconLogout, IconSettings } from "../components/ui/icons";
+import { IconCheck, IconChevronRight, IconLock, IconLogout, IconSettings, IconSync, IconX } from "../components/ui/icons";
 import { useToast } from "../components/ui/Toast";
 import { api } from "../lib/api";
 import { usePolling } from "../hooks/usePolling";
-import { DataRow, Page, PageHeader } from "./common";
+import type { RsyncSettings } from "../lib/types";
+import { cn } from "../lib/cn";
+import { DataRow, Note, Page, PageHeader, UnsavedBadge } from "./common";
 
-// The Settings page: device summary + session controls. Room to grow (change
-// password, reboot, etc.) as the backend gains endpoints.
+// General settings: the device summary, the backup server (rsync) config, the
+// admin password, and the session. Per-feature configuration (access point,
+// Tailscale) each has its own page under the Settings section of the sidebar.
 export function Settings({ onLogout }: { onLogout: () => void }) {
-  const toast = useToast();
+  return (
+    <Page>
+      <PageHeader title="General" subtitle="Device, backups, and your admin account." />
+      <DeviceCard />
+      <BackupServerCard />
+      <AdminPasswordCard />
+      <SessionCard onLogout={onLogout} />
+      <div className="flex items-center justify-center gap-2 pt-2 text-faint">
+        <Wordmark />
+      </div>
+    </Page>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Device summary
+// ---------------------------------------------------------------------------
+
+function DeviceCard() {
   const { data: hs } = usePolling(api.hotspot.status, 0);
   const { data: up } = usePolling(api.network.status, 0);
-  const [busy, setBusy] = useState(false);
 
   const uplink = up
     ? up.active === "wifi"
-      ? `Wi-Fi (${up.iface})`
+      ? `Wi-Fi (${up.iface})${up.internet ? "" : " · no internet"}`
       : up.active === "ethernet"
-        ? `Ethernet (${up.iface})`
+        ? `Ethernet (${up.iface})${up.internet ? "" : " · no internet"}`
         : "Offline"
     : "…";
+
+  return (
+    <Card>
+      <CardHeader icon={<IconSettings />} title="Device" subtitle="This Portus." action={<StatusPill tone="good" pulse>Set up</StatusPill>} />
+      <div className="divide-y divide-hairline">
+        <DataRow label="Hotspot" value={hs?.ssid || "…"} />
+        <DataRow label="AP interface" value={hs?.iface || "…"} mono />
+        <DataRow label="Uplink" value={uplink} />
+        <DataRow label="Country" value={hs?.country || "…"} />
+      </div>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Backup server (rsync settings)
+// ---------------------------------------------------------------------------
+
+function BackupServerCard() {
+  const toast = useToast();
+  const { data: settings, refresh } = usePolling(api.sync.settings, 0);
+
+  const [host, setHost] = useState("");
+  const [user, setUser] = useState("");
+  const [port, setPort] = useState("22");
+  const [bwlimit, setBwlimit] = useState("");
+  const [flagsText, setFlagsText] = useState("");
+  const [advanced, setAdvanced] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [seeded, setSeeded] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ reachable: boolean; detail?: string } | null>(null);
+
+  useEffect(() => {
+    if (!settings || seeded) return;
+    setHost(settings.server.host);
+    setUser(settings.server.user);
+    setPort(String(settings.server.port || 22));
+    setBwlimit(settings.bwlimit);
+    setFlagsText(settings.flags.join("\n"));
+    setSeeded(true);
+  }, [settings, seeded]);
+
+  const flags = useMemo(() => flagsText.split("\n").map((f) => f.trim()).filter(Boolean), [flagsText]);
+
+  // Dirty = the form differs from what's saved. Recomputed against the fetched
+  // settings, so it clears itself once a save refreshes them.
+  const dirty =
+    !!settings &&
+    (host.trim() !== settings.server.host ||
+      user.trim() !== settings.server.user ||
+      (Number(port) || 22) !== (settings.server.port || 22) ||
+      bwlimit.trim() !== settings.bwlimit ||
+      flags.join("\n") !== settings.flags.join("\n"));
+
+  // A stale test result would be misleading once the address changes, so drop it.
+  useEffect(() => {
+    setTestResult(null);
+  }, [host, user, port]);
+
+  async function save() {
+    setSaving(true);
+    try {
+      const next: RsyncSettings = {
+        flags,
+        bwlimit: bwlimit.trim(),
+        server: { host: host.trim(), user: user.trim(), port: Number(port) || 22 },
+      };
+      await api.sync.setSettings(next);
+      toast.success("Backup server saved");
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save settings");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function test() {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      setTestResult(await api.sync.testServer({ host: host.trim(), user: user.trim(), port: Number(port) || 22 }));
+    } catch (e) {
+      setTestResult({ reachable: false, detail: e instanceof Error ? e.message : "Test failed" });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader icon={<IconSync />} title="Backup server" subtitle="Where backups are copied to (rsync over SSH)." />
+      {!settings ? (
+        <div className="grid place-items-center py-8 text-muted">
+          <Spinner className="size-6" />
+        </div>
+      ) : (
+        <div className="grid gap-3">
+          <Note>
+            The router must be able to reach this server over the network — it needs internet (or LAN) access to it for a
+            backup to run.
+          </Note>
+          <KeyAuthBox />
+          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+            <Field label="Server host" placeholder="nas.local" value={host} onChange={(e) => setHost(e.target.value)} />
+            <Field label="User" placeholder="backup" value={user} onChange={(e) => setUser(e.target.value)} />
+            <Field label="Port" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} className="sm:w-24" />
+          </div>
+          <Field
+            label="Bandwidth limit"
+            placeholder="unlimited"
+            hint="rsync --bwlimit, e.g. 5m or 500k. Protects the shared uplink."
+            value={bwlimit}
+            onChange={(e) => setBwlimit(e.target.value)}
+          />
+          <div>
+            <button
+              type="button"
+              onClick={() => setAdvanced((v) => !v)}
+              className="no-tap-highlight flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-fg"
+            >
+              <IconChevronRight className={cn("size-4 transition-transform", advanced && "rotate-90")} />
+              Advanced: rsync flags
+            </button>
+            <AnimatePresence initial={false}>
+              {advanced && (
+                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                  <textarea
+                    value={flagsText}
+                    onChange={(e) => setFlagsText(e.target.value)}
+                    spellCheck={false}
+                    rows={Math.max(4, flags.length + 1)}
+                    className="scroll-slim mt-2 w-full rounded-xl border border-hairline bg-surface-2 p-3 font-mono text-xs text-fg focus:border-accent focus:outline-none"
+                  />
+                  <p className="mt-1.5 text-xs text-faint">One flag per line. The SSH transport is added automatically.</p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <TestResult result={testResult} testing={testing} dirty={dirty} />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <UnsavedBadge show={dirty} />
+            <div className="flex gap-2">
+              <Button variant="secondary" onClick={test} loading={testing} disabled={!host.trim() || !user.trim()}>
+                Test connection
+              </Button>
+              <Button onClick={save} loading={saving} disabled={!dirty}>Save backup server</Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// KeyAuthBox shows the daemon's public SSH key so the user can authorize it on
+// the backup server — the auth model for unattended backups (no stored password).
+function KeyAuthBox() {
+  const toast = useToast();
+  const { data } = usePolling(api.sync.serverKey, 0);
+  const key = data?.public_key ?? "";
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(key);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error("Couldn't copy — select and copy the key manually.");
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-hairline bg-surface-2 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-fg">Authorize this router</p>
+          <p className="mt-0.5 text-sm text-muted">
+            Backups sign in with an SSH key (no password is stored). Add this router's public key to your server's
+            authorized keys, then use “Test connection”.
+          </p>
+        </div>
+        <Button variant="secondary" onClick={copy} disabled={!key}>
+          {copied ? <IconCheck className="size-4" /> : null}
+          {copied ? "Copied" : "Copy"}
+        </Button>
+      </div>
+      <pre className="scroll-slim mt-3 overflow-x-auto rounded-lg border border-hairline bg-ink px-3 py-2 font-mono text-xs text-muted">
+        {key || "Generating key…"}
+      </pre>
+      <p className="mt-2 text-xs text-faint">
+        On TrueNAS: Credentials → Local Users → edit your user → “Authorized Keys”. On a plain Linux server, append it to{" "}
+        <span className="font-mono">~/.ssh/authorized_keys</span>.
+      </p>
+    </div>
+  );
+}
+
+// TestResult shows the outcome of a "Test connection" check inline: green when
+// the server answered, red with the reason when it didn't.
+function TestResult({ result, testing, dirty }: { result: { reachable: boolean; detail?: string } | null; testing: boolean; dirty: boolean }) {
+  if (testing || !result) return null;
+  return (
+    <div
+      className={cn(
+        "flex items-start gap-2 rounded-xl border px-4 py-3 text-sm",
+        result.reachable ? "border-good/20 bg-good/10 text-good" : "border-bad/20 bg-bad/10 text-bad",
+      )}
+    >
+      {result.reachable ? <IconCheck className="mt-0.5 size-4 shrink-0" /> : <IconX className="mt-0.5 size-4 shrink-0" />}
+      <div className="min-w-0">
+        <p className="font-medium">{result.reachable ? "Server reachable" : "Could not reach the server"}</p>
+        {!result.reachable && result.detail && <p className="mt-0.5 break-words text-xs opacity-90">{result.detail}</p>}
+        {result.reachable && dirty && <p className="mt-0.5 text-xs opacity-90">Tested the current values — remember to save.</p>}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Admin password
+// ---------------------------------------------------------------------------
+
+function AdminPasswordCard() {
+  const toast = useToast();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const canSave = current.length > 0 && next.length >= 8 && next === confirm && !saving;
+
+  async function save() {
+    setSaving(true);
+    try {
+      await api.auth.changePassword(current, next);
+      toast.success("Admin password changed");
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not change password");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader icon={<IconLock />} title="Admin password" subtitle="Used to sign in here (and for SSH)." />
+      <div className="grid gap-3">
+        <PasswordField label="Current password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+        <PasswordField label="New password" placeholder="At least 8 characters" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+        <PasswordField
+          label="Confirm new password"
+          autoComplete="new-password"
+          value={confirm}
+          error={confirm.length > 0 && confirm !== next ? "Passwords don't match." : null}
+          onChange={(e) => setConfirm(e.target.value)}
+        />
+        <div className="flex justify-end">
+          <Button onClick={save} loading={saving} disabled={!canSave}>Change password</Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Session
+// ---------------------------------------------------------------------------
+
+function SessionCard({ onLogout }: { onLogout: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
 
   async function logout() {
     setBusy(true);
@@ -32,36 +334,17 @@ export function Settings({ onLogout }: { onLogout: () => void }) {
       toast.success("Signed out");
       onLogout();
     } catch {
-      // Even if the call fails, drop the user to the login screen.
       onLogout();
     }
   }
 
   return (
-    <Page>
-      <PageHeader title="Settings" subtitle="Device and account." />
-
-      <Card>
-        <CardHeader icon={<IconSettings />} title="Device" subtitle="This Portus." action={<StatusPill tone="good" pulse>Set up</StatusPill>} />
-        <div className="divide-y divide-hairline">
-          <DataRow label="Hotspot" value={hs?.ssid || "…"} />
-          <DataRow label="AP interface" value={hs?.iface || "…"} mono />
-          <DataRow label="Uplink" value={uplink} />
-          <DataRow label="Country" value={hs?.country || "…"} />
-        </div>
-      </Card>
-
-      <Card>
-        <CardHeader title="Session" subtitle="You're signed in as the admin." />
-        <Button variant="danger" onClick={logout} loading={busy}>
-          <IconLogout className="size-4" />
-          Sign out
-        </Button>
-      </Card>
-
-      <div className="flex items-center justify-center gap-2 pt-2 text-faint">
-        <Wordmark />
-      </div>
-    </Page>
+    <Card>
+      <CardHeader title="Session" subtitle="You're signed in as the admin." />
+      <Button variant="danger" onClick={logout} loading={busy}>
+        <IconLogout className="size-4" />
+        Sign out
+      </Button>
+    </Card>
   );
 }

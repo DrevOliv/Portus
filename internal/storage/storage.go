@@ -47,19 +47,28 @@ type Drive struct {
 	Mountpoint string `json:"mountpoint"` // where it's mounted, "" if not mounted
 }
 
+// SSHIdentity supplies the ssh -i/-o options used to authenticate to the backup
+// server (the daemon's own key + known_hosts). *sshkey.Manager satisfies it; a
+// nil identity (tests) just omits those options.
+type SSHIdentity interface {
+	SSHOptions() []string
+}
+
 // Service performs storage operations via the command runner.
 type Service struct {
 	run       sysops.Runner
-	mountBase string // where drives are mounted (see DefaultMountBase)
+	mountBase string      // where drives are mounted (see DefaultMountBase)
+	identity  SSHIdentity // ssh identity for reaching the backup server; may be nil
 }
 
 // New builds a Service. An empty mountBase falls back to DefaultMountBase; dev
-// passes a temp dir so mounting works off the Pi.
-func New(run sysops.Runner, mountBase string) *Service {
+// passes a temp dir so mounting works off the Pi. identity carries the ssh key
+// used for remote browsing/testing; pass nil to use none.
+func New(run sysops.Runner, mountBase string, identity SSHIdentity) *Service {
 	if mountBase == "" {
 		mountBase = DefaultMountBase
 	}
-	return &Service{run: run, mountBase: mountBase}
+	return &Service{run: run, mountBase: mountBase, identity: identity}
 }
 
 // sortEntries orders a listing directories-first, then case-insensitively by

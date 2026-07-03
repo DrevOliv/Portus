@@ -7,3 +7,4 @@ rfkill
 ca-certificates
 curl
 rsync
+openssh-client

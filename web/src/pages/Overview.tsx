@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "motion/react";
 import { Card, CardHeader } from "../components/ui/Card";
-import { Button } from "../components/ui/Button";
 import { Toggle } from "../components/ui/Toggle";
 import { Spinner } from "../components/ui/Spinner";
 import { StatusDot, StatusPill } from "../components/ui/Status";
@@ -14,7 +13,7 @@ import { rise } from "../lib/motion";
 import { api } from "../lib/api";
 import type { WifiLinkStatus } from "../lib/types";
 import { usePolling } from "../hooks/usePolling";
-import { Page, PageHeader } from "./common";
+import { Page, PageHeader, uplinkHealth } from "./common";
 
 // The home screen is a live control panel: see the active uplink, join Wi-Fi
 // from an auto-refreshing list, and flip Tailscale / the hotspot — all without
@@ -38,10 +37,19 @@ export function Overview() {
 function UplinkPanel() {
   const { data: up, refresh, refreshing } = usePolling(api.network.status, 8000);
   const active = up?.active ?? "none";
-  const online = active !== "none";
+  const health = uplinkHealth(up);
 
   const headline =
     active === "ethernet" ? "Ethernet" : active === "wifi" ? up?.ssid || "Wi-Fi" : "Offline";
+
+  // Subtitle spells out the tri-state: reachable, linked-but-no-internet, or down.
+  const subtitle = up
+    ? active === "none"
+      ? "No uplink"
+      : up.internet
+        ? `${up.ipv4 || "—"} · via ${up.gateway || "—"}`
+        : "Connected, but no internet"
+    : "…";
 
   return (
     <motion.div variants={rise}>
@@ -50,11 +58,11 @@ function UplinkPanel() {
         <CardHeader
           icon={<IconGlobe />}
           title="Internet"
-          subtitle={up ? (online ? `${up.ipv4 || "—"} · via ${up.gateway || "—"}` : "No uplink") : "…"}
+          subtitle={subtitle}
           action={
             <div className="flex items-center gap-2">
-              <StatusPill tone={online ? "good" : "bad"} pulse={online}>
-                {online ? "Online" : "Offline"}
+              <StatusPill tone={health.tone} pulse={health.online}>
+                {health.label}
               </StatusPill>
               <RefreshButton onClick={refresh} spinning={refreshing} />
             </div>
@@ -188,13 +196,18 @@ function WifiScanner({ link, onConnected }: { link: WifiLinkStatus | null; onCon
 
 function TailscalePanel() {
   const toast = useToast();
-  const { data: ts, refresh } = usePolling(api.tailscale.status, 8000);
+  const { data: ts, error, refresh } = usePolling(api.tailscale.status, 8000);
   const [busy, setBusy] = useState(false);
 
   const needsLogin = ts?.backend_state === "NeedsLogin";
   const running = ts?.backend_state === "Running";
   // "Running" is the reliable connected signal (Self.Online is often false).
-  const tone: Tone = running ? "good" : needsLogin ? "warn" : "muted";
+  // When Tailscale needs a login or we can't read its state, we don't try to
+  // handle it inline — we point the user at the Tailscale page, where the full
+  // sign-in flow lives. (Only treat an error as a problem if we're not running,
+  // so a transient status poll blip doesn't hide the toggle.)
+  const needsSetup = needsLogin || (!!error && !running);
+  const tone: Tone = running ? "good" : needsLogin ? "warn" : error ? "bad" : "muted";
 
   async function toggle(v: boolean) {
     setBusy(true);
@@ -203,22 +216,6 @@ function TailscalePanel() {
       await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Action failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function login() {
-    setBusy(true);
-    try {
-      const { auth_url } = await api.tailscale.login();
-      if (auth_url) {
-        window.open(auth_url, "_blank", "noopener");
-        toast.show("Opened Tailscale login in a new tab.");
-      }
-      await refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Login failed");
     } finally {
       setBusy(false);
     }
@@ -233,12 +230,17 @@ function TailscalePanel() {
           subtitle={ts?.self || "Private network"}
           action={<Link to="/tailscale" className="text-xs text-muted transition-colors hover:text-fg">Details →</Link>}
         />
-        <div className="mt-auto flex items-center justify-between">
+        <div className="mt-auto flex items-center justify-between gap-2">
           <StatusPill tone={tone} pulse={running}>
-            {ts ? (running ? "Connected" : ts.backend_state) : "…"}
+            {running ? "Connected" : needsLogin ? "Needs login" : error ? "Unreachable" : ts ? ts.backend_state : "…"}
           </StatusPill>
-          {needsLogin ? (
-            <Button onClick={login} loading={busy}>Connect</Button>
+          {needsSetup ? (
+            <Link
+              to="/tailscale"
+              className="no-tap-highlight inline-flex h-11 items-center gap-1.5 rounded-full bg-fg px-5 text-sm font-medium text-ink transition-colors hover:bg-white"
+            >
+              {needsLogin ? "Set up →" : "Open settings →"}
+            </Link>
           ) : (
             <Toggle checked={running} disabled={busy} onChange={toggle} label="Tailscale" />
           )}

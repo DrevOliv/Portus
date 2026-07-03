@@ -53,6 +53,36 @@ func (s *Service) Unmount(ctx context.Context, device string) error {
 	return nil
 }
 
+// UnmountAll unmounts every drive currently mounted under the managed base and
+// removes the now-empty mountpoints. It's meant to run on shutdown so the Pi
+// never powers off with a drive still mounted (which risks a dirty filesystem
+// on removal). Best-effort: it attempts every mount and returns the first error.
+func (s *Service) UnmountAll(ctx context.Context) error {
+	entries, err := os.ReadDir(s.mountBase)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil // nothing has ever been mounted
+		}
+		return fmt.Errorf("reading mount base: %w", err)
+	}
+
+	var firstErr error
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		mountpoint := filepath.Join(s.mountBase, e.Name())
+		if res := s.run.Run(ctx, "umount", mountpoint); !res.Success {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("unmounting %s: %s", mountpoint, firstLine(res.Stderr))
+			}
+			continue
+		}
+		_ = os.Remove(mountpoint)
+	}
+	return firstErr
+}
+
 // validateDevice rejects anything that isn't a plain /dev block-device path, so
 // a mount request can't be pointed at an arbitrary location.
 func validateDevice(device string) error {

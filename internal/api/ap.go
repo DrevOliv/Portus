@@ -3,10 +3,77 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"portus/internal/config"
 )
+
+// apConfig is the editable access-point settings: the broadcast name, its WPA2
+// passphrase, and the regulatory country. Exposed (passphrase included) to the
+// authenticated admin so the Settings page can show and change them.
+type apConfig struct {
+	SSID     string `json:"ssid"`
+	Password string `json:"password"`
+	Country  string `json:"country"`
+}
+
+// handleAPConfig: GET /api/wifi/ap/config — the current access-point settings.
+func (s *Server) handleAPConfig() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		cfg := s.cfg.Get().Wifi
+		respondJSON(w, http.StatusOK, apConfig{
+			SSID:     cfg.ApSSID,
+			Password: cfg.ApPassword,
+			Country:  cfg.Country,
+		})
+	}
+}
+
+// handleSetAPConfig: PUT /api/wifi/ap/config — change the access-point name,
+// password, and country, then re-apply so the hotspot reflects them immediately.
+func (s *Server) handleSetAPConfig() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req apConfig
+		if err := decodeJSON(r, &req); err != nil {
+			respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		switch {
+		case req.SSID == "":
+			respondError(w, http.StatusBadRequest, "ssid is required")
+			return
+		case len(req.Password) < 8:
+			respondError(w, http.StatusBadRequest, "password must be at least 8 characters (WPA2 minimum)")
+			return
+		case len(req.Country) != 2:
+			respondError(w, http.StatusBadRequest, "country must be a 2-letter code (e.g. US)")
+			return
+		}
+
+		newCfg, err := s.cfg.Update(func(c *config.Config) {
+			c.Wifi.ApSSID = req.SSID
+			c.Wifi.ApPassword = req.Password
+			c.Wifi.Country = strings.ToUpper(req.Country)
+		})
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, "saving configuration failed")
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		if err := s.ap.ApplyAP(ctx, newCfg.Wifi); err != nil {
+			respondError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		respondJSON(w, http.StatusOK, apConfig{
+			SSID:     newCfg.Wifi.ApSSID,
+			Password: newCfg.Wifi.ApPassword,
+			Country:  newCfg.Wifi.Country,
+		})
+	}
+}
 
 // rolesRequest changes which interfaces fill the AP and upstream roles.
 type rolesRequest struct {

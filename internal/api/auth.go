@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"time"
 
 	"portus/internal/auth"
+	"portus/internal/config"
 )
 
 // sessionCookie is the cookie holding the login session token.
@@ -46,6 +48,52 @@ func (s *Server) handleLogin() http.HandlerFunc {
 			MaxAge:   int(24 * time.Hour / time.Second),
 		})
 		respondJSON(w, http.StatusOK, map[string]bool{"authenticated": true})
+	}
+}
+
+// changePasswordRequest is the body of POST /api/auth/password.
+type changePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
+// handleChangePassword changes the admin password. It's behind the auth gate,
+// but still re-checks the current password so a hijacked session can't silently
+// lock the owner out. The system login password is kept in sync (non-fatal).
+func (s *Server) handleChangePassword() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req changePasswordRequest
+		if err := decodeJSON(r, &req); err != nil {
+			respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if ok, err := auth.Verify(req.CurrentPassword, s.cfg.Get().Auth.PasswordHash); err != nil || !ok {
+			respondError(w, http.StatusUnauthorized, "current password is incorrect")
+			return
+		}
+		if len(req.NewPassword) < 8 {
+			respondError(w, http.StatusBadRequest, "new password must be at least 8 characters")
+			return
+		}
+
+		hash, err := auth.Hash(req.NewPassword)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, "hashing password failed")
+			return
+		}
+		if _, err := s.cfg.Update(func(c *config.Config) { c.Auth.PasswordHash = hash }); err != nil {
+			respondError(w, http.StatusInternalServerError, "saving configuration failed")
+			return
+		}
+
+		// Keep the system (SSH) admin password in step with the web password.
+		pwCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		if err := s.system.SetLoginPassword(pwCtx, req.NewPassword); err != nil {
+			s.log.Error("setting system admin password failed", "err", err)
+		}
+		cancel()
+
+		respondJSON(w, http.StatusOK, map[string]bool{"changed": true})
 	}
 }
 

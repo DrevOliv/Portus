@@ -24,6 +24,7 @@ import (
 	"portus/internal/apnet"
 	"portus/internal/config"
 	"portus/internal/jobs"
+	"portus/internal/sshkey"
 	"portus/internal/storage"
 	"portus/internal/sysops"
 	"portus/internal/system"
@@ -64,6 +65,13 @@ func run() error {
 	sys := system.New(fakeRunner, "admin", log)
 	ts := tailscale.NewFakeBackend()
 
+	// Real ssh key manager (throwaway temp dir) so the "public key" the UI shows
+	// is a genuine, if disposable, key. Remote browse/rsync still use fakes.
+	sshKeys := sshkey.New(sysops.Exec{}, filepath.Join(os.TempDir(), "portus-ssh"))
+	if err := sshKeys.Ensure(ctx); err != nil {
+		log.Error("generating dev ssh key failed", "err", err)
+	}
+
 	// A separate fake runner for jobs that emits synthetic rsync progress lines
 	// with a small delay, so a dev backup visibly moves and can be cancelled.
 	jobRunner := &sysops.FakeRunner{
@@ -80,9 +88,10 @@ func run() error {
 	jobMgr := jobs.NewManager(ctx, jobRunner, func() jobs.Settings {
 		rs := store.Get().Rsync
 		return jobs.Settings{
-			Flags:   rs.Flags,
-			BwLimit: rs.BwLimit,
-			Server:  jobs.Server{Host: rs.Server.Host, User: rs.Server.User, Port: rs.Server.Port},
+			Flags:      rs.Flags,
+			BwLimit:    rs.BwLimit,
+			Server:     jobs.Server{Host: rs.Server.Host, User: rs.Server.User, Port: rs.Server.Port},
+			SSHOptions: sshKeys.SSHOptions(),
 		}
 	}, log)
 
@@ -99,9 +108,9 @@ func run() error {
 			"ssh": {Success: true, Stdout: "backups/\nphotos/\narchive/\nnotes.txt\n"},
 		},
 	}
-	storageSvc := storage.New(storageRunner, filepath.Join(os.TempDir(), "portus-mnt"))
+	storageSvc := storage.New(storageRunner, filepath.Join(os.TempDir(), "portus-mnt"), sshKeys)
 
-	srv := api.New(log, store, fakeWifi, ap, sys, ts, jobMgr, storageSvc)
+	srv := api.New(log, store, fakeWifi, ap, sys, ts, jobMgr, storageSvc, sshKeys)
 
 	// --- boot reconcile, same as prod ---
 	reconcileCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

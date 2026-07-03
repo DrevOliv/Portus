@@ -16,9 +16,9 @@ import { Login } from "./pages/Login";
 import { SetupWizard } from "./pages/setup/SetupWizard";
 import { Overview } from "./pages/Overview";
 import { Internet } from "./pages/Internet";
-import { Hotspot } from "./pages/Hotspot";
+import { Backup } from "./pages/Backup";
+import { AccessPoint } from "./pages/AccessPoint";
 import { Tailscale } from "./pages/Tailscale";
-import { Sync } from "./pages/Sync";
 import { Settings } from "./pages/Settings";
 
 // The app has three top-level phases, decided at boot from two endpoints:
@@ -97,20 +97,26 @@ function AuthedApp({ onLogout }: { onLogout: () => void }) {
   );
 }
 
+// Keying <Routes> by pathname remounts the matched page on navigation, so each
+// page replays its own enter animation (see the Page wrapper). We deliberately
+// do NOT wrap this in <AnimatePresence mode="wait">: that pattern can deadlock
+// under React StrictMode (the incoming route stays stuck at its initial opacity
+// or never mounts because the outgoing page's exit never resolves), which left
+// pages showing up blank. Enter-only can't hang.
 function AnimatedRoutes({ onLogout }: { onLogout: () => void }) {
   const location = useLocation();
   return (
-    <AnimatePresence mode="wait">
-      <Routes location={location} key={location.pathname}>
-        <Route path="/" element={<Overview />} />
-        <Route path="/wifi" element={<Internet />} />
-        <Route path="/hotspot" element={<Hotspot />} />
-        <Route path="/tailscale" element={<Tailscale />} />
-        <Route path="/sync" element={<Sync />} />
-        <Route path="/settings" element={<Settings onLogout={onLogout} />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </AnimatePresence>
+    <Routes location={location} key={location.pathname}>
+      <Route path="/" element={<Overview />} />
+      <Route path="/wifi" element={<Internet />} />
+      <Route path="/backup" element={<Backup />} />
+      <Route path="/hotspot" element={<AccessPoint />} />
+      <Route path="/tailscale" element={<Tailscale />} />
+      <Route path="/settings" element={<Settings onLogout={onLogout} />} />
+      {/* Sync was renamed Backup — redirect any stale links. */}
+      <Route path="/sync" element={<Navigate to="/backup" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }
 

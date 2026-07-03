@@ -59,6 +59,11 @@ type Settings struct {
 
 	// Server is the destination SSH server all rsync jobs copy to.
 	Server Server
+
+	// SSHOptions are the ssh -i/-o identity flags (the daemon's key + known_hosts)
+	// injected into the rsync transport so it authenticates as Portus. Supplied by
+	// the daemon, not user config; empty means "use ssh's defaults".
+	SSHOptions []string
 }
 
 // Job types. Only rsync exists today; the manager runs whatever command a

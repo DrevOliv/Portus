@@ -2,11 +2,21 @@ package api
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"time"
 
 	"portus/internal/wifi"
 )
+
+// networkStatusResponse is the uplink picture plus whether the router can
+// actually reach the internet — being linked to a network (owning a default
+// route) is not the same as having working internet, and the UI distinguishes
+// the two (green = online, amber = connected-but-no-internet, red = offline).
+type networkStatusResponse struct {
+	wifi.Uplink
+	Internet bool `json:"internet"`
+}
 
 // handleNetworkStatus: GET /api/network/status — which uplink the router is
 // actually using (ethernet vs wifi) and the live state of every candidate link.
@@ -32,8 +42,30 @@ func (s *Server) handleNetworkStatus() http.HandlerFunc {
 		}
 		up.Links = links
 
-		respondJSON(w, http.StatusOK, up)
+		resp := networkStatusResponse{Uplink: up}
+		// Only probe when a link actually holds the default route — no route means
+		// definitely no internet, and the probe would just waste a timeout.
+		if up.Active != "none" {
+			resp.Internet = probeInternet(ctx)
+		}
+		respondJSON(w, http.StatusOK, resp)
 	}
+}
+
+// probeInternet reports whether the router can reach the public internet, not
+// just hold a default route. It opens a short TCP connection to a couple of
+// well-known DNS resolvers on :53; the first success means "online". This is
+// cheap (about one round-trip) and independent of DNS resolution and HTTP.
+func probeInternet(ctx context.Context) bool {
+	for _, host := range []string{"1.1.1.1:53", "8.8.8.8:53"} {
+		d := net.Dialer{Timeout: 1500 * time.Millisecond}
+		c, err := d.DialContext(ctx, "tcp", host)
+		if err == nil {
+			_ = c.Close()
+			return true
+		}
+	}
+	return false
 }
 
 // handleWifiStatus: GET /api/wifi/status — the state of the upstream Wi-Fi

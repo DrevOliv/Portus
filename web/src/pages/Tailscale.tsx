@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { Card, CardHeader } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
 import { Toggle } from "../components/ui/Toggle";
@@ -12,15 +11,14 @@ import { api } from "../lib/api";
 import { usePolling } from "../hooks/usePolling";
 import { Note, Page, PageHeader } from "./common";
 
-// The Tailscale page: mirrors the backend's LocalAPI surface — connect/login,
-// bring up/down, pick an exit node, accept subnet routes.
+// The Tailscale page: connect/sign in, bring the tunnel up/down, pick an exit
+// node, and accept subnet routes.
 export function Tailscale() {
   const toast = useToast();
   const { data: ts, refresh, refreshing } = usePolling(api.tailscale.status, 6000);
   const [busy, setBusy] = useState<string | null>(null);
+  const [authUrl, setAuthUrl] = useState<string | null>(null);
 
-  // "Running" is the reliable connected signal — tailscaled's Self.Online is
-  // often false even when the node is up, so don't gate the green light on it.
   const needsLogin = ts?.backend_state === "NeedsLogin";
   const running = ts?.backend_state === "Running";
   const tone: Tone = running ? "good" : needsLogin ? "warn" : "muted";
@@ -38,17 +36,17 @@ export function Tailscale() {
     }
   }
 
-  async function login() {
+  // Fetch the login URL and render it as a link the user clicks — a window.open()
+  // popup gets blocked by the browser; a clicked <a> doesn't.
+  async function fetchLoginLink() {
     setBusy("login");
     try {
       const { auth_url } = await api.tailscale.login();
-      if (auth_url) {
-        window.open(auth_url, "_blank", "noopener");
-        toast.show("Opened Tailscale login in a new tab.");
-      } else {
+      if (auth_url) setAuthUrl(auth_url);
+      else {
         toast.success("Already logged in.");
+        await refresh();
       }
-      await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Login failed");
     } finally {
@@ -70,10 +68,26 @@ export function Tailscale() {
 
         {needsLogin ? (
           <>
-            <Note>Sign in with Tailscale to add this router to your private network.</Note>
-            <Button className="mt-4" onClick={login} loading={busy === "login"}>
-              Connect Tailscale
-            </Button>
+            <Note>
+              Signing in opens the Tailscale website in a new tab. The router must have internet access for this to work —
+              connect it to a network first (see Overview).
+            </Note>
+            <div className="mt-4">
+              {authUrl ? (
+                <a
+                  href={authUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="no-tap-highlight inline-flex h-11 items-center gap-2 rounded-full bg-fg px-5 text-sm font-medium text-ink transition-colors hover:bg-white"
+                >
+                  Open Tailscale login ↗
+                </a>
+              ) : (
+                <Button onClick={fetchLoginLink} loading={busy === "login"}>
+                  Connect Tailscale
+                </Button>
+              )}
+            </div>
           </>
         ) : (
           <>
@@ -85,9 +99,7 @@ export function Tailscale() {
               <Toggle
                 checked={running}
                 disabled={busy === "running"}
-                onChange={(v) =>
-                  run("running", () => (v ? api.tailscale.up() : api.tailscale.down()), v ? "Tailscale up" : "Tailscale down")
-                }
+                onChange={(v) => run("running", () => (v ? api.tailscale.up() : api.tailscale.down()), v ? "Tailscale up" : "Tailscale down")}
               />
             </div>
             <div className="mt-4 flex justify-end">
@@ -109,24 +121,20 @@ export function Tailscale() {
               title="No exit node"
               desc="Use this router's own internet connection."
             />
-            <AnimatePresence initial={false}>
-              {ts.exit_nodes.length === 0 ? (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                  <Note>No exit nodes are available on your tailnet.</Note>
-                </motion.div>
-              ) : (
-                ts.exit_nodes.map((node) => (
-                  <OptionCard
-                    key={node.ip}
-                    selected={node.active}
-                    disabled={!node.online || busy === "exit"}
-                    onSelect={() => run("exit", () => api.tailscale.setExitNode(node.ip), `Routing via ${node.host_name}`)}
-                    title={node.host_name}
-                    desc={`${node.ip}${node.online ? "" : " · offline"}`}
-                  />
-                ))
-              )}
-            </AnimatePresence>
+            {ts.exit_nodes.length === 0 ? (
+              <Note>No exit nodes are available on your tailnet.</Note>
+            ) : (
+              ts.exit_nodes.map((node) => (
+                <OptionCard
+                  key={node.ip}
+                  selected={node.active}
+                  disabled={!node.online || busy === "exit"}
+                  onSelect={() => run("exit", () => api.tailscale.setExitNode(node.ip), `Routing via ${node.host_name}`)}
+                  title={node.host_name}
+                  desc={`${node.ip}${node.online ? "" : " · offline"}`}
+                />
+              ))
+            )}
           </div>
         </Card>
       )}

@@ -1,8 +1,20 @@
 import type { ReactNode } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { pageVariants, stagger } from "../lib/motion";
 import { IconRefresh } from "../components/ui/icons";
+import type { Tone } from "../components/ui/Status";
+import type { Uplink } from "../lib/types";
 import { cn } from "../lib/cn";
+
+// uplinkHealth is the tri-state the whole app uses for the internet indicator:
+// green once the router has actually reached the public internet, amber when
+// it's linked to a network but has no internet (a dead uplink), red when there's
+// no uplink at all. Being on a network is not the same as being online.
+export function uplinkHealth(up: Uplink | null): { tone: Tone; label: string; online: boolean } {
+  if (!up || up.active === "none") return { tone: "bad", label: "Offline", online: false };
+  if (!up.internet) return { tone: "warn", label: "No internet", online: false };
+  return { tone: "good", label: "Online", online: true };
+}
 
 // Page wraps a route's content: it runs the shared enter/exit transition and
 // acts as the stagger container so cards inside reveal in sequence.
@@ -61,6 +73,27 @@ export function DataRow({ label, value, mono }: { label: string; value: ReactNod
       <span className="text-sm text-muted">{label}</span>
       <span className={cn("text-sm font-medium text-fg", mono && "font-mono text-[13px]")}>{value}</span>
     </div>
+  );
+}
+
+// UnsavedBadge is the shared "you have edits that aren't saved yet" hint. Pair
+// it with a Save button (disabled when not dirty) so the state of every settings
+// form reads the same way across the app.
+export function UnsavedBadge({ show }: { show: boolean }) {
+  return (
+    <AnimatePresence>
+      {show && (
+        <motion.span
+          initial={{ opacity: 0, x: -4 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -4 }}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-warn"
+        >
+          <span className="size-1.5 rounded-full bg-warn" />
+          Unsaved changes
+        </motion.span>
+      )}
+    </AnimatePresence>
   );
 }
 

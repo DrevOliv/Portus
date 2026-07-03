@@ -3,6 +3,7 @@
 // ApiError carrying the server's {"error": "..."} message so the UI can show it.
 
 import type {
+  ApConfig,
   BrowseListing,
   ConnectedDevice,
   Drive,
@@ -74,6 +75,8 @@ export const api = {
     login: (password: string) =>
       post<{ authenticated: boolean }>("/api/auth/login", { password }),
     logout: () => post<{ authenticated: boolean }>("/api/auth/logout"),
+    changePassword: (current_password: string, new_password: string) =>
+      post<{ changed: boolean }>("/api/auth/password", { current_password, new_password }),
   },
 
   setup: {
@@ -95,6 +98,8 @@ export const api = {
       }),
     apStart: () => post<{ status: string }>("/api/wifi/ap/start"),
     apStop: () => post<{ status: string }>("/api/wifi/ap/stop"),
+    apConfig: () => get<ApConfig>("/api/wifi/ap/config"),
+    setApConfig: (c: ApConfig) => put<ApConfig>("/api/wifi/ap/config", c),
   },
 
   hotspot: {
@@ -122,6 +127,9 @@ export const api = {
   sync: {
     settings: () => get<RsyncSettings>("/api/sync/settings"),
     setSettings: (s: RsyncSettings) => put<RsyncSettings>("/api/sync/settings", s),
+    testServer: (server: { host: string; user: string; port: number }) =>
+      post<{ reachable: boolean; detail?: string }>("/api/sync/test", server),
+    serverKey: () => get<{ public_key: string }>("/api/sync/key"),
 
     jobs: () => get<SyncJob[]>("/api/sync/jobs"),
     job: (id: string) => get<SyncJob>(`/api/sync/jobs/${id}`),

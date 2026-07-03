@@ -38,6 +38,7 @@ func (s *Server) routes() {
 			r.Post("/login", s.handleLogin())
 			r.Post("/logout", s.handleLogout())
 			r.Get("/session", s.handleSession())
+			r.Post("/password", s.handleChangePassword()) // change admin password (authed)
 		})
 
 		r.Route("/setup", func(r chi.Router) {
@@ -54,6 +55,8 @@ func (s *Server) routes() {
 			r.Post("/disconnect", s.handleWifiDisconnect())
 
 			r.Route("/ap", func(r chi.Router) {
+				r.Get("/config", s.handleAPConfig())    // AP name/password/country
+				r.Put("/config", s.handleSetAPConfig()) // change + re-apply
 				r.Post("/start", s.handleAPStart())
 				r.Post("/stop", s.handleAPStop())
 			})
@@ -86,6 +89,8 @@ func (s *Server) routes() {
 
 			// Storage: attached drives (list/mount/unmount) and folder browsing
 			// on both sides (local source, remote destination).
+			r.Get("/key", s.handleServerKey())    // daemon public SSH key to authorize on the server
+			r.Post("/test", s.handleTestServer()) // check the destination server is reachable
 			r.Get("/drives", s.handleDrives())
 			r.Post("/drives/mount", s.handleMountDrive())
 			r.Post("/drives/unmount", s.handleUnmountDrive())

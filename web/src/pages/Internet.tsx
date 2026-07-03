@@ -1,69 +1,24 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { Card, CardHeader } from "../components/ui/Card";
-import { Button } from "../components/ui/Button";
-import { StatusDot, StatusPill } from "../components/ui/Status";
 import { Spinner } from "../components/ui/Spinner";
+import { StatusDot, StatusPill } from "../components/ui/Status";
 import { WifiJoinList } from "../components/WifiJoinList";
 import { IconGlobe, IconRefresh, IconWifi } from "../components/ui/icons";
 import { useToast } from "../components/ui/Toast";
-import { api, ApiError } from "../lib/api";
-import type { WifiNetwork } from "../lib/types";
+import { api } from "../lib/api";
 import { usePolling } from "../hooks/usePolling";
-import { DataRow, Note, Page, PageHeader } from "./common";
+import { DataRow, Note, Page, PageHeader, uplinkHealth } from "./common";
 
 // The Internet page: the detailed uplink view — which link owns the default
 // route, every candidate link's live state, and (when a Wi-Fi uplink exists)
-// scan + join. The Overview is the quick version; this is the full picture.
+// an auto-refreshing scan + one-tap join. The Overview is the quick version;
+// this is the full picture.
 export function Internet() {
-  const toast = useToast();
   const { data: up, refresh: refreshUplink, refreshing } = usePolling(api.network.status, 8000);
-  const { data: link } = usePolling(api.wifi.status, 10000);
+  const { data: link, refresh: refreshLink } = usePolling(api.wifi.status, 10000);
   const wifiConfigured = link?.configured ?? false;
   const active = up?.active ?? "none";
-
-  const [scanning, setScanning] = useState(false);
-  const [networks, setNetworks] = useState<WifiNetwork[] | null>(null);
-  const [scanError, setScanError] = useState<string | null>(null);
-  const [connectingSSID, setConnectingSSID] = useState<string | null>(null);
-  const [disconnecting, setDisconnecting] = useState(false);
-
-  const scan = useCallback(async () => {
-    setScanning(true);
-    setScanError(null);
-    try {
-      setNetworks(await api.wifi.scan());
-    } catch (e) {
-      setScanError(e instanceof ApiError ? e.message : "Scan failed");
-    } finally {
-      setScanning(false);
-    }
-  }, []);
-
-  async function connect(ssid: string, password: string) {
-    setConnectingSSID(ssid);
-    try {
-      await api.wifi.connect(ssid, password);
-      toast.success(`Connected to ${ssid}`);
-      refreshUplink();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Connect failed");
-    } finally {
-      setConnectingSSID(null);
-    }
-  }
-
-  async function disconnect() {
-    setDisconnecting(true);
-    try {
-      await api.wifi.disconnect();
-      toast.success("Disconnected");
-      refreshUplink();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Disconnect failed");
-    } finally {
-      setDisconnecting(false);
-    }
-  }
+  const health = uplinkHealth(up);
 
   return (
     <Page>
@@ -75,15 +30,24 @@ export function Internet() {
           title="Active uplink"
           subtitle={active === "none" ? "No route to the internet" : `Routing through ${up?.iface || "—"}`}
           action={
-            <StatusPill tone={active === "none" ? "bad" : "good"} pulse={active !== "none"}>
-              {active === "ethernet" ? "Ethernet" : active === "wifi" ? "Wi-Fi" : "Offline"}
+            <StatusPill tone={health.tone} pulse={health.online}>
+              {active === "none"
+                ? "Offline"
+                : `${active === "ethernet" ? "Ethernet" : "Wi-Fi"}${up?.internet ? "" : " · no internet"}`}
             </StatusPill>
           }
         />
         <div className="divide-y divide-hairline">
+          <DataRow label="Internet access" value={health.label} />
           <DataRow label="IP address" value={up?.ipv4 || "—"} mono />
           <DataRow label="Gateway" value={up?.gateway || "—"} mono />
         </div>
+        {active !== "none" && !up?.internet && (
+          <Note tone="bad">
+            Connected to a network, but the internet isn't reachable. Check the upstream connection (the modem/router this
+            Pi connects to may be offline).
+          </Note>
+        )}
       </Card>
 
       {up && up.links.length > 0 && (
@@ -121,38 +85,7 @@ export function Internet() {
       )}
 
       {wifiConfigured ? (
-        <Card>
-          <CardHeader
-            icon={<IconWifi />}
-            title="Nearby networks"
-            subtitle="Scan and join a Wi-Fi network as your uplink."
-            action={
-              <Button variant="secondary" onClick={scan} loading={scanning}>
-                {!scanning && <IconRefresh className="size-4" />}
-                Scan
-              </Button>
-            }
-          />
-
-          {scanError && <Note tone="bad">{scanError}</Note>}
-          {networks === null && !scanning && !scanError && <Note>Tap “Scan” to look for networks in range.</Note>}
-          {scanning && networks === null && (
-            <div className="flex items-center gap-3 py-6 text-muted">
-              <Spinner className="size-5" /> Scanning the airwaves…
-            </div>
-          )}
-
-          {networks && networks.length > 0 && (
-            <WifiJoinList
-              networks={networks}
-              connectedSSID={link?.connected ? link.ssid : ""}
-              connectingSSID={connectingSSID}
-              disconnecting={disconnecting}
-              onConnect={(ssid, password) => connect(ssid, password)}
-              onDisconnect={disconnect}
-            />
-          )}
-        </Card>
+        <NearbyNetworks connectedSSID={link?.connected ? link.ssid : ""} onChanged={() => { refreshUplink(); refreshLink(); }} />
       ) : (
         <Card>
           <CardHeader icon={<IconWifi />} title="Wi-Fi uplink not configured" subtitle="This router currently uses Ethernet for internet." />
@@ -162,5 +95,79 @@ export function Internet() {
         </Card>
       )}
     </Page>
+  );
+}
+
+// NearbyNetworks auto-refreshes the scan on a timer (like the Overview panel),
+// so the list stays current without the user tapping "Scan". It only mounts
+// once a Wi-Fi uplink exists, so it never scans on an Ethernet-only device.
+function NearbyNetworks({ connectedSSID, onChanged }: { connectedSSID: string; onChanged: () => void }) {
+  const toast = useToast();
+  const { data: networks, refresh, refreshing, loading } = usePolling(api.wifi.scan, 15000);
+  const [connectingSSID, setConnectingSSID] = useState<string | null>(null);
+  const [disconnecting, setDisconnecting] = useState(false);
+
+  async function connect(ssid: string, password: string) {
+    setConnectingSSID(ssid);
+    try {
+      await api.wifi.connect(ssid, password);
+      toast.success(`Connected to ${ssid}`);
+      onChanged();
+      void refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Connect failed");
+    } finally {
+      setConnectingSSID(null);
+    }
+  }
+
+  async function disconnect() {
+    setDisconnecting(true);
+    try {
+      await api.wifi.disconnect();
+      toast.success("Disconnected");
+      onChanged();
+      void refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Disconnect failed");
+    } finally {
+      setDisconnecting(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader
+        icon={<IconWifi />}
+        title="Nearby networks"
+        subtitle="Scans automatically. Tap a network to join it as your uplink."
+        action={
+          <button
+            onClick={refresh}
+            aria-label="Rescan"
+            className="no-tap-highlight grid size-9 place-items-center rounded-full border border-hairline bg-surface text-muted transition-colors hover:text-fg"
+          >
+            <IconRefresh className={"size-4 " + (refreshing ? "animate-spin" : "")} />
+          </button>
+        }
+      />
+
+      {loading && networks === null ? (
+        <div className="flex items-center gap-3 py-6 text-muted">
+          <Spinner className="size-5" /> Scanning the airwaves…
+        </div>
+      ) : networks && networks.length === 0 ? (
+        <Note>No networks in range.</Note>
+      ) : (
+        <WifiJoinList
+          networks={networks ?? []}
+          connectedSSID={connectedSSID}
+          connectingSSID={connectingSSID}
+          disconnecting={disconnecting}
+          onConnect={(ssid, password) => connect(ssid, password)}
+          onDisconnect={disconnect}
+        />
+      )}
+    </Card>
   );
 }

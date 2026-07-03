@@ -50,7 +50,7 @@ func TestDrivesParsesLsblk(t *testing.T) {
 	run := &sysops.FakeRunner{ResultFor: map[string]sysops.Result{
 		"lsblk": {Success: true, Stdout: out},
 	}}
-	s := New(run, t.TempDir())
+	s := New(run, t.TempDir(), nil)
 
 	drives, err := s.Drives(context.Background())
 	if err != nil {
@@ -68,11 +68,45 @@ func TestDrivesParsesLsblk(t *testing.T) {
 	}
 }
 
+func TestDrivesHidesSystemAndVirtual(t *testing.T) {
+	// A realistic Pi: the boot SD (mmcblk0: bootfs + rootfs), a zram swap device,
+	// and one external USB drive (sda1). Only the USB drive should be offered.
+	const out = `{
+	  "blockdevices": [
+	    {"name":"mmcblk0","path":"/dev/mmcblk0","size":"29.7G","fstype":null,"label":null,"mountpoint":null,
+	      "children":[
+	        {"name":"mmcblk0p1","path":"/dev/mmcblk0p1","size":"512M","fstype":"vfat","label":"bootfs","mountpoint":"/boot/firmware"},
+	        {"name":"mmcblk0p2","path":"/dev/mmcblk0p2","size":"29.2G","fstype":"ext4","label":"rootfs","mountpoint":"/"}
+	      ]},
+	    {"name":"zram0","path":"/dev/zram0","size":"1G","fstype":"swap","label":null,"mountpoint":"[SWAP]"},
+	    {"name":"sda","path":"/dev/sda","size":"64G","fstype":null,"label":null,"mountpoint":null,
+	      "children":[
+	        {"name":"sda1","path":"/dev/sda1","size":"64G","fstype":"exfat","label":"PHOTOS","mountpoint":null}
+	      ]}
+	  ]
+	}`
+	run := &sysops.FakeRunner{ResultFor: map[string]sysops.Result{
+		"lsblk": {Success: true, Stdout: out},
+	}}
+	s := New(run, t.TempDir(), nil)
+
+	drives, err := s.Drives(context.Background())
+	if err != nil {
+		t.Fatalf("Drives: %v", err)
+	}
+	if len(drives) != 1 {
+		t.Fatalf("got %d drives, want 1 (only the external USB): %+v", len(drives), drives)
+	}
+	if drives[0].Path != "/dev/sda1" || drives[0].Label != "PHOTOS" {
+		t.Errorf("expected external sda1, got %+v", drives[0])
+	}
+}
+
 func TestRemoteBrowseParses(t *testing.T) {
 	run := &sysops.FakeRunner{ResultFor: map[string]sysops.Result{
 		"ssh": {Success: true, Stdout: "photos/\ndocs/\nreadme.txt\n"},
 	}}
-	s := New(run, t.TempDir())
+	s := New(run, t.TempDir(), nil)
 
 	got, err := s.RemoteBrowse(context.Background(), Server{Host: "nas", User: "bob"}, "/backups")
 	if err != nil {
@@ -98,7 +132,7 @@ func TestRemoteBrowseParses(t *testing.T) {
 }
 
 func TestRemoteBrowseRequiresServer(t *testing.T) {
-	s := New(&sysops.FakeRunner{}, t.TempDir())
+	s := New(&sysops.FakeRunner{}, t.TempDir(), nil)
 	if _, err := s.RemoteBrowse(context.Background(), Server{}, "/x"); err == nil {
 		t.Error("RemoteBrowse with no server = nil, want error")
 	}
@@ -110,7 +144,7 @@ func TestLocalBrowse(t *testing.T) {
 	mustMkdir(t, filepath.Join(root, "alpha"))
 	mustWrite(t, filepath.Join(root, "file.txt"))
 
-	s := New(&sysops.FakeRunner{}, t.TempDir())
+	s := New(&sysops.FakeRunner{}, t.TempDir(), nil)
 	got, err := s.Browse(root)
 	if err != nil {
 		t.Fatalf("Browse: %v", err)
@@ -126,7 +160,7 @@ func TestLocalBrowse(t *testing.T) {
 }
 
 func TestLocalBrowseRejectsRelative(t *testing.T) {
-	s := New(&sysops.FakeRunner{}, t.TempDir())
+	s := New(&sysops.FakeRunner{}, t.TempDir(), nil)
 	if _, err := s.Browse("relative/path"); err == nil {
 		t.Error("Browse(relative) = nil, want error")
 	}
@@ -135,7 +169,7 @@ func TestLocalBrowseRejectsRelative(t *testing.T) {
 func TestMountCreatesFolderAndMounts(t *testing.T) {
 	base := t.TempDir()
 	run := &sysops.FakeRunner{Result: sysops.Result{Success: true}}
-	s := New(run, base)
+	s := New(run, base, nil)
 
 	mp, err := s.Mount(context.Background(), "/dev/sda1")
 	if err != nil {
