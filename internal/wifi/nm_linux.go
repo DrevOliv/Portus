@@ -137,7 +137,7 @@ func (b *nmBackend) Scan(ctx context.Context, iface string) ([]Network, error) {
 	return dedupeStrongest(networks), nil
 }
 
-func (b *nmBackend) Connect(_ context.Context, ssid, password, iface string) error {
+func (b *nmBackend) Connect(ctx context.Context, ssid, password, iface string) error {
 	dev, err := b.deviceByIface(iface)
 	if err != nil {
 		return err
@@ -156,10 +156,39 @@ func (b *nmBackend) Connect(_ context.Context, ssid, password, iface string) err
 		}
 	}
 
-	if _, err := b.nm.AddAndActivateConnection(connection, dev); err != nil {
+	active, err := b.nm.AddAndActivateConnection(connection, dev)
+	if err != nil {
 		return fmt.Errorf("connecting to %q: %w", ssid, err)
 	}
-	return nil
+	// AddAndActivateConnection returns the instant NM *starts* connecting, so
+	// wait for the new connection to actually finish activating (or fail). This
+	// is what lets the UI report a truthful result instead of "connected" while
+	// the handshake is still in flight.
+	return waitForActivation(ctx, active, ssid)
+}
+
+// waitForActivation blocks until the active connection reaches its final state:
+// nil once it's Activated (the link is really up), an error if it Deactivates
+// (typically a wrong password), or an error if the context expires first.
+func waitForActivation(ctx context.Context, active gnm.ActiveConnection, ssid string) error {
+	ticker := time.NewTicker(400 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		if st, err := active.GetPropertyState(); err == nil {
+			switch st {
+			case gnm.NmActiveConnectionStateActivated:
+				return nil
+			case gnm.NmActiveConnectionStateDeactivated:
+				return fmt.Errorf("could not connect to %q — check the password", ssid)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("timed out connecting to %q", ssid)
+		case <-ticker.C:
+		}
+	}
 }
 
 func (b *nmBackend) Disconnect(_ context.Context, iface string) error {

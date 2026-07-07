@@ -22,6 +22,7 @@ export function Tailscale() {
   const needsLogin = ts?.backend_state === "NeedsLogin";
   const running = ts?.backend_state === "Running";
   const tone: Tone = running ? "good" : needsLogin ? "warn" : "muted";
+  const exiting = busy?.startsWith("exit:") ?? false; // an exit-node change is in flight
 
   async function run(name: string, fn: () => Promise<unknown>, ok?: string) {
     setBusy(name);
@@ -98,7 +99,7 @@ export function Tailscale() {
               </div>
               <Toggle
                 checked={running}
-                disabled={busy === "running"}
+                loading={busy === "running"}
                 onChange={(v) => run("running", () => (v ? api.tailscale.up() : api.tailscale.down()), v ? "Tailscale up" : "Tailscale down")}
               />
             </div>
@@ -117,7 +118,9 @@ export function Tailscale() {
           <div className="grid gap-2.5">
             <OptionCard
               selected={!ts.exit_node}
-              onSelect={() => run("exit", () => api.tailscale.setExitNode(""), "Exit node cleared")}
+              loading={busy === "exit:none"}
+              disabled={exiting && busy !== "exit:none"}
+              onSelect={() => run("exit:none", () => api.tailscale.setExitNode(""), "Exit node cleared")}
               title="No exit node"
               desc="Use this router's own internet connection."
             />
@@ -128,8 +131,9 @@ export function Tailscale() {
                 <OptionCard
                   key={node.ip}
                   selected={node.active}
-                  disabled={!node.online || busy === "exit"}
-                  onSelect={() => run("exit", () => api.tailscale.setExitNode(node.ip), `Routing via ${node.host_name}`)}
+                  loading={busy === `exit:${node.ip}`}
+                  disabled={!node.online || (exiting && busy !== `exit:${node.ip}`)}
+                  onSelect={() => run(`exit:${node.ip}`, () => api.tailscale.setExitNode(node.ip), `Routing via ${node.host_name}`)}
                   title={node.host_name}
                   desc={`${node.ip}${node.online ? "" : " · offline"}`}
                 />
@@ -146,7 +150,7 @@ export function Tailscale() {
             <p className="text-sm font-medium text-fg">Accept subnet routes</p>
             <Toggle
               checked={ts.accept_routes}
-              disabled={busy === "routes"}
+              loading={busy === "routes"}
               onChange={(v) => run("routes", () => api.tailscale.setAcceptRoutes(v), v ? "Accepting routes" : "Ignoring routes")}
             />
           </div>

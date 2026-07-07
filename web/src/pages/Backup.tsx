@@ -33,12 +33,21 @@ import { Note, Page, PageHeader } from "./common";
 // name it, start). The destination server is configured once, in Settings.
 export function Backup() {
   const toast = useToast();
-  const jobsState = usePolling(api.sync.jobs, 2000); // live progress
+  // Poll jobs fast while one is actually running (smooth, live progress) and
+  // relax when everything is idle so we're not hammering the daemon for no
+  // reason. The interval updates reactively as jobs start/finish.
+  const [jobsInterval, setJobsInterval] = useState(1000);
+  const jobsState = usePolling(api.sync.jobs, jobsInterval);
   const drivesState = usePolling(api.sync.drives, 8000);
   const settingsState = usePolling(api.sync.settings, 0);
 
   const jobs = jobsState.data ?? [];
   const drives = drivesState.data ?? [];
+
+  const hasActiveJob = jobs.some((j) => j.state === "running" || j.state === "queued");
+  useEffect(() => {
+    setJobsInterval(hasActiveJob ? 300 : 4000);
+  }, [hasActiveJob]);
   const settings = settingsState.data;
   const serverReady = !!settings?.server.host && !!settings?.server.user;
   const mountedDrives = drives.filter((d) => d.mountpoint);
@@ -208,6 +217,10 @@ function JobRow({
 }) {
   const active = job.state === "queued" || job.state === "running";
   const showBar = active || job.state === "succeeded";
+  // rsync scans the whole tree before it moves a byte (--no-inc-recursive), so a
+  // just-started job sits at 0%/0B for a bit. Show a spinner + "Preparing…" there
+  // instead of a stuck-looking "0%", so it never reads as frozen.
+  const preparing = active && job.progress.bytes === 0 && job.progress.percent === 0;
 
   return (
     <motion.div layout variants={rise} exit={{ opacity: 0, height: 0, marginTop: 0 }} className="rounded-xl border border-hairline bg-surface-2 p-4">
@@ -227,15 +240,22 @@ function JobRow({
 
       {showBar && (
         <div className="mt-3">
-          <ProgressBar percent={job.progress.percent} indeterminate={job.state === "queued"} />
-          {job.state === "running" && (
-            <div className="mt-1.5 flex justify-between text-xs text-muted">
-              <span>{job.progress.percent}%</span>
-              <span>
-                {formatBytes(job.progress.bytes)}
-                {job.progress.speed ? ` · ${job.progress.speed}` : ""}
-              </span>
+          <ProgressBar percent={job.progress.percent} indeterminate={preparing} />
+          {preparing ? (
+            <div className="mt-1.5 flex items-center gap-2 text-xs text-muted">
+              <Spinner className="size-3.5" />
+              {job.state === "queued" ? "Waiting to start…" : "Preparing files…"}
             </div>
+          ) : (
+            job.state === "running" && (
+              <div className="mt-1.5 flex justify-between text-xs text-muted">
+                <span>{job.progress.percent}%</span>
+                <span>
+                  {formatBytes(job.progress.bytes)}
+                  {job.progress.speed ? ` · ${job.progress.speed}` : ""}
+                </span>
+              </div>
+            )
           )}
         </div>
       )}
@@ -435,7 +455,10 @@ function NewBackupScreen({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-50 flex flex-col bg-ink"
+          // Fill the content area but leave the sidebar (w-60) visible on desktop,
+          // so the create flow still feels like part of the app rather than a
+          // full takeover. Portaled to <body> to escape the blurred <Page> box.
+          className="fixed inset-y-0 left-0 right-0 z-40 flex flex-col bg-ink md:left-60"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

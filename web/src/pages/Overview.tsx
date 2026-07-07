@@ -242,7 +242,7 @@ function TailscalePanel() {
               {needsLogin ? "Set up →" : "Open settings →"}
             </Link>
           ) : (
-            <Toggle checked={running} disabled={busy} onChange={toggle} label="Tailscale" />
+            <Toggle checked={running} loading={busy} onChange={toggle} label="Tailscale" />
           )}
         </div>
       </Card>
@@ -282,7 +282,7 @@ function HotspotPanel() {
           <StatusPill tone={hs?.running ? "good" : "muted"} pulse={hs?.running}>
             {hs ? (hs.running ? "Broadcasting" : "Stopped") : "…"}
           </StatusPill>
-          <Toggle checked={hs?.running ?? false} disabled={busy} onChange={toggle} label="Hotspot" />
+          <Toggle checked={hs?.running ?? false} loading={busy} onChange={toggle} label="Hotspot" />
         </div>
       </Card>
     </motion.div>

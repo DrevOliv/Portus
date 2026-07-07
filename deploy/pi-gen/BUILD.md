@@ -173,6 +173,25 @@ daemon never race for the interface/port.
   happens at runtime** via the web UI (`POST /api/tailscale/login`), so no
   credentials are baked into the image.
 
+### 5.5 Slimming & fast boot — `03-slim/00-run-chroot.sh` (in image)
+
+Runs last so it never removes something an earlier sub-stage relies on. All
+changes are safe for a headless appliance:
+
+- **Removes** `raspi-config` (the main pull for Python — we configure via the
+  web UI; first-boot resize is done by `raspberrypi-sys-mods`, not raspi-config),
+  `dphys-swapfile` (no swap on SD), `triggerhappy` (GPIO hotkeys), `modemmanager`
+  (cellular). Then `apt-mark auto python3…` + `autoremove --purge` drops Python
+  **only if nothing else needs it**, so the image can't be left unbootable.
+- **Disables/masks** boot-slowing or background services: `NetworkManager-wait-online`
+  (the big one — the daemon doesn't wait for connectivity), and the `apt-daily*`
+  and `man-db` timers. Left enabled on purpose: `systemd-timesyncd` (no RTC),
+  `avahi-daemon` (`router.local`), `fstrim.timer`, and Bluetooth.
+- **Caps the journal** at 50 MB (`journald.conf.d/00-portus.conf`) so logs can't
+  fill the card over months of uptime.
+- **Quiets boot**: appends `quiet loglevel=3` to `cmdline.txt`, and
+  `disable_splash=1 boot_delay=0` to `config.txt`.
+
 ---
 
 ## 6. The systemd unit (`deploy/portus.service`)

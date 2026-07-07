@@ -2,9 +2,12 @@ import type { ReactNode } from "react";
 import { motion } from "motion/react";
 import { cn } from "../../lib/cn";
 import { spring } from "../../lib/motion";
+import { Spinner } from "./Spinner";
 
 // A large, tappable choice card with an animated selection ring + check. Used
-// for either/or decisions (Ethernet vs Wi-Fi, exit nodes, ...).
+// for either/or decisions (Ethernet vs Wi-Fi, exit nodes, ...). While `loading`
+// the trailing circle shows a spinner, so a card that kicks off a request gives
+// immediate feedback instead of looking inert.
 export function OptionCard({
   selected,
   onSelect,
@@ -12,6 +15,7 @@ export function OptionCard({
   title,
   desc,
   disabled,
+  loading,
 }: {
   selected: boolean;
   onSelect: () => void;
@@ -19,13 +23,14 @@ export function OptionCard({
   title: string;
   desc?: string;
   disabled?: boolean;
+  loading?: boolean;
 }) {
   return (
     <motion.button
       type="button"
       onClick={onSelect}
-      disabled={disabled}
-      whileTap={disabled ? undefined : { scale: 0.98 }}
+      disabled={disabled || loading}
+      whileTap={disabled || loading ? undefined : { scale: 0.98 }}
       transition={spring}
       className={cn(
         "no-tap-highlight relative flex w-full items-start gap-3 rounded-xl border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40",
@@ -44,10 +49,11 @@ export function OptionCard({
       <span
         className={cn(
           "mt-1 grid size-5 shrink-0 place-items-center rounded-full border transition-colors",
-          selected ? "border-accent bg-accent text-ink" : "border-hairline-2",
+          selected && !loading ? "border-accent bg-accent text-ink" : "border-hairline-2",
         )}
       >
-        {selected && (
+        {loading && <Spinner className="size-3 text-muted" />}
+        {!loading && selected && (
           <motion.svg
             width="12"
             height="12"

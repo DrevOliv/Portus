@@ -122,7 +122,7 @@ function JoinForm({
         disabled={!open && password.length === 0}
         onClick={() => onConnect(password)}
       >
-        <IconCheck className="size-4" /> Connect
+        {connecting ? "Connecting…" : <><IconCheck className="size-4" /> Connect</>}
       </Button>
     </div>
   );

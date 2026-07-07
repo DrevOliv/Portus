@@ -45,7 +45,7 @@ func (s *Service) RemoteBrowse(ctx context.Context, server Server, path string) 
 	path = pathpkg.Clean(path)
 
 	// -1 one per line, -A hidden (but not . / ..), -p append "/" to directories.
-	res := s.run.Run(ctx, "ssh", s.sshArgs(server, "ls -1Ap -- "+shellQuote(path))...)
+	res := s.run.Run(ctx, "ssh", s.sshArgs(server, true, "ls -1Ap -- "+shellQuote(path))...)
 	if !res.Success {
 		return nil, fmt.Errorf("browsing %s: %s", path, firstLine(res.Stderr))
 	}
@@ -83,7 +83,7 @@ func (s *Service) RemoteMkdir(ctx context.Context, server Server, path string) e
 	}
 	path = pathpkg.Clean(path)
 
-	res := s.run.Run(ctx, "ssh", s.sshArgs(server, "mkdir -p -- "+shellQuote(path))...)
+	res := s.run.Run(ctx, "ssh", s.sshArgs(server, true, "mkdir -p -- "+shellQuote(path))...)
 	if !res.Success {
 		return fmt.Errorf("creating %s: %s", path, firstLine(res.Stderr))
 	}
@@ -99,7 +99,7 @@ func (s *Service) TestServer(ctx context.Context, server Server) error {
 	if err := validateServer(server); err != nil {
 		return err
 	}
-	res := s.run.Run(ctx, "ssh", s.sshArgs(server, "true")...)
+	res := s.run.Run(ctx, "ssh", s.sshArgs(server, false, "true")...)
 	if !res.Success {
 		return fmt.Errorf("%s", firstLine(res.Stderr))
 	}
@@ -110,7 +110,13 @@ func (s *Service) TestServer(ctx context.Context, server Server) error {
 // known_hosts), the connection options, the target, and the single remote
 // command string (parsed by the remote shell, which is why the path inside it is
 // shell-quoted).
-func (s *Service) sshArgs(server Server, remoteCmd string) []string {
+//
+// multiplex reuses a shared master connection — great for the rapid `ls` calls of
+// folder browsing, but wrong for a one-shot health check: a stalled/saturated
+// master (e.g. while a backup is hogging the uplink) would make the check hang on
+// a connection it doesn't own. So the connection test passes multiplex=false to
+// get a fresh, independent connection.
+func (s *Service) sshArgs(server Server, multiplex bool, remoteCmd string) []string {
 	port := server.Port
 	if port == 0 {
 		port = 22
@@ -120,7 +126,9 @@ func (s *Service) sshArgs(server Server, remoteCmd string) []string {
 		args = append(args, s.identity.SSHOptions()...)
 	}
 	args = append(args, remoteSSHOptions...)
-	args = append(args, multiplexOptions()...)
+	if multiplex {
+		args = append(args, multiplexOptions()...)
+	}
 	args = append(args, server.User+"@"+server.Host, remoteCmd)
 	return args
 }
