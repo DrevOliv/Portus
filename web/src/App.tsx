@@ -6,7 +6,7 @@ import {
   Routes,
   useLocation,
 } from "react-router-dom";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { api } from "./lib/api";
 import type { SetupStatus } from "./lib/types";
 import { Logo } from "./components/ui/Logo";
@@ -65,23 +65,21 @@ export default function App() {
     return () => window.removeEventListener("pr:unauthorized", onUnauthorized);
   }, []);
 
+  // Keying the motion.div by phase remounts it on a phase change, replaying the
+  // fade-in. We deliberately do NOT wrap this in <AnimatePresence mode="wait">:
+  // that holds the outgoing phase mounted until its exit finishes, and the big
+  // authed tree's nested layout/height animations can deadlock that exit under
+  // StrictMode — which left the screen blank (e.g. app→login after a redeploy
+  // logs you out) until a hard refresh. Enter-only can't hang.
   return (
     <ToastProvider>
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={phase.kind}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.25 }}
-        >
-          {phase.kind === "loading" && <BootSplash />}
-          {phase.kind === "error" && <ErrorSplash message={phase.message} onRetry={bootstrap} />}
-          {phase.kind === "setup" && <SetupWizard status={phase.status} onComplete={bootstrap} />}
-          {phase.kind === "login" && <Login onSuccess={bootstrap} />}
-          {phase.kind === "app" && <AuthedApp onLogout={bootstrap} />}
-        </motion.div>
-      </AnimatePresence>
+      <motion.div key={phase.kind} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+        {phase.kind === "loading" && <BootSplash />}
+        {phase.kind === "error" && <ErrorSplash message={phase.message} onRetry={bootstrap} />}
+        {phase.kind === "setup" && <SetupWizard status={phase.status} onComplete={bootstrap} />}
+        {phase.kind === "login" && <Login onSuccess={bootstrap} />}
+        {phase.kind === "app" && <AuthedApp onLogout={bootstrap} />}
+      </motion.div>
     </ToastProvider>
   );
 }

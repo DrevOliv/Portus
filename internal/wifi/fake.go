@@ -7,6 +7,7 @@ type ConnectCall struct {
 	SSID     string
 	Password string
 	Iface    string
+	Identity string // enterprise username, "" for open/PSK
 }
 
 // ManagedCall records one SetManaged invocation.
@@ -27,7 +28,9 @@ type FakeBackend struct {
 	DisconnectCalls []string      // ifaces passed to Disconnect
 	ManagedCalls    []ManagedCall // history of SetManaged calls
 
-	UplinkResult *Uplink // if set, Uplink returns it (else a plausible default)
+	UplinkResult       *Uplink           // if set, Uplink returns it (else a plausible default)
+	ConnectivityResult string            // if set, Connectivity returns it (else "full")
+	SavedConns         []SavedConnection // remembered profiles; ForgetConnection removes from here
 }
 
 // compile-time check that *FakeBackend satisfies Backend.
@@ -43,8 +46,15 @@ func NewFakeBackend() *FakeBackend {
 		},
 		Networks: []Network{
 			{SSID: "HomeNet", Signal: 88, Security: "WPA2"},
+			{SSID: "eduroam", Signal: 72, Security: "WPA2-Enterprise", Enterprise: true},
 			{SSID: "Cafe Free", Signal: 54, Security: "Open"},
 			{SSID: "Neighbour", Signal: 37, Security: "WPA3"},
+		},
+		SavedConns: []SavedConnection{
+			{UUID: "uuid-home", Name: "HomeNet", SSID: "HomeNet", Security: "WPA/WPA2", Autoconnect: true, Active: true},
+			{UUID: "uuid-home2", Name: "HomeNet", SSID: "HomeNet", Security: "WPA/WPA2", Autoconnect: true}, // duplicate: collapses into one row
+			{UUID: "uuid-cafe", Name: "Cafe Free", SSID: "Cafe Free", Security: "Open", Autoconnect: true},
+			{UUID: "uuid-edu", Name: "eduroam", SSID: "eduroam", Security: "Enterprise", Autoconnect: true},
 		},
 	}
 }
@@ -57,9 +67,75 @@ func (f *FakeBackend) Scan(_ context.Context, _ string) ([]Network, error) {
 	return dedupeStrongest(f.Networks), nil
 }
 
-func (f *FakeBackend) Connect(_ context.Context, ssid, password, iface string) error {
-	f.ConnectCalls = append(f.ConnectCalls, ConnectCall{SSID: ssid, Password: password, Iface: iface})
+func (f *FakeBackend) Connect(_ context.Context, p ConnectParams) error {
+	f.ConnectCalls = append(f.ConnectCalls, ConnectCall{SSID: p.SSID, Password: p.Password, Iface: p.Iface, Identity: p.Identity})
 	return f.ConnectErr
+}
+
+// Connectivity returns the canned value (default "full" so the dev UI shows a
+// healthy uplink). Set ConnectivityResult to "portal" to exercise the captive-
+// portal UI.
+func (f *FakeBackend) Connectivity(_ context.Context) (string, error) {
+	if f.ConnectivityResult != "" {
+		return f.ConnectivityResult, nil
+	}
+	return "full", nil
+}
+
+// SavedConnections collapses duplicate profiles by SSID, mirroring the real
+// backend so the dev UI shows one row per network.
+func (f *FakeBackend) SavedConnections(_ context.Context) ([]SavedConnection, error) {
+	bySSID := map[string]*SavedConnection{}
+	var out []SavedConnection
+	for _, c := range f.SavedConns {
+		key := c.SSID
+		if key == "" {
+			key = c.Name
+		}
+		if g := bySSID[key]; g != nil {
+			g.Autoconnect = g.Autoconnect || c.Autoconnect
+			if c.Active {
+				g.Active = true
+				g.UUID = c.UUID
+			}
+			continue
+		}
+		out = append(out, c)
+		bySSID[key] = &out[len(out)-1]
+	}
+	return out, nil
+}
+
+func (f *FakeBackend) fakeSSIDForUUID(uuid string) string {
+	for _, c := range f.SavedConns {
+		if c.UUID == uuid {
+			return c.SSID
+		}
+	}
+	return ""
+}
+
+func (f *FakeBackend) ForgetConnection(_ context.Context, uuid string) error {
+	ssid := f.fakeSSIDForUUID(uuid)
+	out := f.SavedConns[:0:0]
+	for _, c := range f.SavedConns {
+		if c.UUID == uuid || (ssid != "" && c.SSID == ssid) {
+			continue // drop every profile for this network
+		}
+		out = append(out, c)
+	}
+	f.SavedConns = out
+	return nil
+}
+
+func (f *FakeBackend) SetAutoconnect(_ context.Context, uuid string, enabled bool) error {
+	ssid := f.fakeSSIDForUUID(uuid)
+	for i := range f.SavedConns {
+		if f.SavedConns[i].UUID == uuid || (ssid != "" && f.SavedConns[i].SSID == ssid) {
+			f.SavedConns[i].Autoconnect = enabled
+		}
+	}
+	return nil
 }
 
 func (f *FakeBackend) Disconnect(_ context.Context, iface string) error {

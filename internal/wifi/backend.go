@@ -13,16 +13,47 @@ import (
 
 // Network is a single Wi-Fi network found during a scan.
 type Network struct {
-	SSID     string `json:"ssid"`
-	Signal   int    `json:"signal"`   // 0-100
-	Security string `json:"security"` // "WPA2", "WPA3", "Open", ...
+	SSID       string `json:"ssid"`
+	Signal     int    `json:"signal"`     // 0-100
+	Security   string `json:"security"`   // "WPA2", "WPA3", "Open", "WPA2-Enterprise", ...
+	Enterprise bool   `json:"enterprise"` // WPA-Enterprise (802.1X): needs a username, not a shared password
 }
+
+// ConnectParams describes an upstream Wi-Fi join. For an open or personal
+// (WPA-PSK) network only SSID/Iface/Password matter. For an enterprise (802.1X)
+// network Identity is set and the EAP fields describe the login; Password is
+// then the account password.
+type ConnectParams struct {
+	SSID     string
+	Iface    string
+	Password string // WPA-PSK passphrase, or the enterprise account password
+
+	// Enterprise (WPA-Enterprise / 802.1X). A non-empty Identity selects this path.
+	Identity          string // account username
+	AnonymousIdentity string // optional outer identity sent in the clear
+	EAP               string // outer method: "peap" (default) or "ttls"
+	Phase2            string // inner auth: "mschapv2" (default)
+}
+
+// enterprise reports whether these params describe an 802.1X login.
+func (p ConnectParams) enterprise() bool { return p.Identity != "" }
 
 // Interface is a wireless interface, with the AP-capability the setup wizard
 // needs to assign roles.
 type Interface struct {
 	Name      string `json:"name"`       // e.g. "wlan0"
 	APCapable bool   `json:"ap_capable"` // radio can run as an access point
+}
+
+// SavedConnection is a Wi-Fi network profile NetworkManager remembers (and may
+// auto-join). The UI lists these so the user can forget ones they no longer want.
+type SavedConnection struct {
+	UUID        string `json:"uuid"`        // stable id used to forget it
+	Name        string `json:"name"`        // NM connection id (usually the SSID)
+	SSID        string `json:"ssid"`        // the network name
+	Security    string `json:"security"`    // "Open" | "WPA/WPA2" | "WPA3" | "Enterprise"
+	Autoconnect bool   `json:"autoconnect"` // auto-joins when in range
+	Active      bool   `json:"active"`      // currently the connection in use
 }
 
 // UplinkLink is one internet-capable link (ethernet or a wifi client), with
@@ -58,8 +89,9 @@ type Backend interface {
 	Interfaces(ctx context.Context) ([]Interface, error)
 	// Scan lists the networks visible on iface, strongest first.
 	Scan(ctx context.Context, iface string) ([]Network, error)
-	// Connect joins ssid on iface. Empty password means an open network.
-	Connect(ctx context.Context, ssid, password, iface string) error
+	// Connect joins a network per the params: open, WPA-PSK, or WPA-Enterprise
+	// (802.1X). It blocks until the connection actually activates or fails.
+	Connect(ctx context.Context, p ConnectParams) error
 	// Disconnect drops the active connection on iface and stops it from
 	// auto-reconnecting until the user joins a network again.
 	Disconnect(ctx context.Context, iface string) error
@@ -73,6 +105,16 @@ type Backend interface {
 	// Uplink reports the router's internet connection: which link is primary
 	// (owns the default route) and the live state of every candidate link.
 	Uplink(ctx context.Context) (Uplink, error)
+	// Connectivity reports NetworkManager's view of internet reachability:
+	// "full", "portal" (behind a captive portal), "limited", "none", or
+	// "unknown" (connectivity checking disabled/not yet run).
+	Connectivity(ctx context.Context) (string, error)
+	// SavedConnections lists the remembered Wi-Fi network profiles.
+	SavedConnections(ctx context.Context) ([]SavedConnection, error)
+	// ForgetConnection deletes a saved Wi-Fi profile by UUID.
+	ForgetConnection(ctx context.Context, uuid string) error
+	// SetAutoconnect enables/disables auto-join for a saved profile by UUID.
+	SetAutoconnect(ctx context.Context, uuid string, enabled bool) error
 }
 
 // PickRoles chooses default role assignments from the detected interfaces, used

@@ -9,11 +9,13 @@ import type {
   Drive,
   HotspotStatus,
   RsyncSettings,
+  SavedConnection,
   SetupRequest,
   SetupStatus,
   SyncJob,
   TailscaleStatus,
   Uplink,
+  WifiConnectRequest,
   WifiInterface,
   WifiLinkStatus,
   WifiNetwork,
@@ -88,8 +90,12 @@ export const api = {
     interfaces: () => get<WifiInterface[]>("/api/wifi/interfaces"),
     status: () => get<WifiLinkStatus>("/api/wifi/status"),
     scan: () => get<WifiNetwork[]>("/api/wifi/scan"),
-    connect: (ssid: string, password: string) =>
-      post<{ ssid: string; status: string }>("/api/wifi/connect", { ssid, password }),
+    connect: (body: WifiConnectRequest) =>
+      post<{ ssid: string; status: string }>("/api/wifi/connect", body),
+    connections: () => get<SavedConnection[]>("/api/wifi/connections"),
+    forget: (uuid: string) => del<{ status: string }>(`/api/wifi/connections/${encodeURIComponent(uuid)}`),
+    setAutoconnect: (uuid: string, enabled: boolean) =>
+      post<{ autoconnect: boolean }>(`/api/wifi/connections/${encodeURIComponent(uuid)}/autoconnect`, { enabled }),
     disconnect: () => post<{ status: string }>("/api/wifi/disconnect"),
     setRoles: (ap_iface: string, upstream_iface: string) =>
       post<{ ap_iface: string; upstream_iface: string }>("/api/wifi/roles", {

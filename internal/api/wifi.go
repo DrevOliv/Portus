@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"portus/internal/wifi"
 )
 
@@ -72,9 +74,74 @@ func withoutSSID(networks []wifi.Network, ssid string) []wifi.Network {
 
 // connectRequest is the JSON body for POST /api/wifi/connect. The interface is
 // not part of the request — it always uses the configured upstream interface.
+// For an enterprise (802.1X) network, identity is set and password is the
+// account password; for a personal network only password matters.
 type connectRequest struct {
 	SSID     string `json:"ssid"`
 	Password string `json:"password"`
+
+	// Enterprise (WPA-Enterprise / 802.1X) fields — ignored unless identity is set.
+	Identity          string `json:"identity"`
+	AnonymousIdentity string `json:"anonymous_identity"`
+	EAP               string `json:"eap"`    // "peap" (default) | "ttls"
+	Phase2            string `json:"phase2"` // "mschapv2" (default)
+}
+
+// handleWifiConnections: GET /api/wifi/connections — the remembered Wi-Fi
+// profiles NetworkManager can auto-join.
+func (s *Server) handleWifiConnections() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+
+		conns, err := s.wifi.SavedConnections(ctx)
+		if err != nil {
+			respondError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if conns == nil {
+			conns = []wifi.SavedConnection{} // always a JSON array
+		}
+		respondJSON(w, http.StatusOK, conns)
+	}
+}
+
+// handleWifiForget: DELETE /api/wifi/connections/{uuid} — forget a saved network.
+func (s *Server) handleWifiForget() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		uuid := chi.URLParam(r, "uuid")
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+
+		if err := s.wifi.ForgetConnection(ctx, uuid); err != nil {
+			respondError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]string{"status": "forgotten"})
+	}
+}
+
+// handleWifiSetAutoconnect: POST /api/wifi/connections/{uuid}/autoconnect —
+// enable/disable whether a saved network auto-joins when in range.
+func (s *Server) handleWifiSetAutoconnect() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		uuid := chi.URLParam(r, "uuid")
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+
+		if err := s.wifi.SetAutoconnect(ctx, uuid, req.Enabled); err != nil {
+			respondError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]bool{"autoconnect": req.Enabled})
+	}
 }
 
 // handleWifiConnect joins a network: POST /api/wifi/connect
@@ -98,7 +165,15 @@ func (s *Server) handleWifiConnect() http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
 
-		if err := s.wifi.Connect(ctx, req.SSID, req.Password, iface); err != nil {
+		if err := s.wifi.Connect(ctx, wifi.ConnectParams{
+			SSID:              req.SSID,
+			Iface:             iface,
+			Password:          req.Password,
+			Identity:          req.Identity,
+			AnonymousIdentity: req.AnonymousIdentity,
+			EAP:               req.EAP,
+			Phase2:            req.Phase2,
+		}); err != nil {
 			respondError(w, http.StatusBadGateway, err.Error())
 			return
 		}

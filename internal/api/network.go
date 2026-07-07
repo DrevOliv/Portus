@@ -12,10 +12,12 @@ import (
 // networkStatusResponse is the uplink picture plus whether the router can
 // actually reach the internet — being linked to a network (owning a default
 // route) is not the same as having working internet, and the UI distinguishes
-// the two (green = online, amber = connected-but-no-internet, red = offline).
+// the states: green = online, amber = connected-but-no-internet or behind a
+// captive portal (a login page), red = offline.
 type networkStatusResponse struct {
 	wifi.Uplink
-	Internet bool `json:"internet"`
+	Internet      bool `json:"internet"`
+	CaptivePortal bool `json:"captive_portal"` // hijacked by a sign-in page
 }
 
 // handleNetworkStatus: GET /api/network/status — which uplink the router is
@@ -43,10 +45,18 @@ func (s *Server) handleNetworkStatus() http.HandlerFunc {
 		up.Links = links
 
 		resp := networkStatusResponse{Uplink: up}
-		// Only probe when a link actually holds the default route — no route means
-		// definitely no internet, and the probe would just waste a timeout.
 		if up.Active != "none" {
-			resp.Internet = probeInternet(ctx)
+			// Prefer NetworkManager's connectivity check — it's the only thing that
+			// can tell "online" apart from "behind a captive portal (login page)".
+			// When it's disabled/unknown, fall back to a direct reachability probe.
+			switch conn, _ := s.wifi.Connectivity(ctx); conn {
+			case "full":
+				resp.Internet = true
+			case "portal":
+				resp.CaptivePortal = true
+			case "unknown":
+				resp.Internet = probeInternet(ctx)
+			}
 		}
 		respondJSON(w, http.StatusOK, resp)
 	}

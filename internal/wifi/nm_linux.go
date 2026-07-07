@@ -5,6 +5,7 @@ package wifi
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	gnm "github.com/Wifx/gonetworkmanager/v2"
@@ -16,7 +17,8 @@ const nmWifiCapAP = 0x400
 
 // nmBackend is the real Backend, talking to NetworkManager over D-Bus.
 type nmBackend struct {
-	nm gnm.NetworkManager
+	nm       gnm.NetworkManager
+	settings gnm.Settings // the store of saved connection profiles
 }
 
 // NewBackend connects to the system NetworkManager. On non-Linux builds a stub
@@ -26,7 +28,11 @@ func NewBackend() (Backend, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connecting to NetworkManager: %w", err)
 	}
-	return &nmBackend{nm: nm}, nil
+	settings, err := gnm.NewSettings()
+	if err != nil {
+		return nil, fmt.Errorf("connecting to NetworkManager settings: %w", err)
+	}
+	return &nmBackend{nm: nm, settings: settings}, nil
 }
 
 // wirelessDevices returns all Wi-Fi devices NetworkManager knows about.
@@ -128,17 +134,19 @@ func (b *nmBackend) Scan(ctx context.Context, iface string) ([]Network, error) {
 		strength, _ := ap.GetPropertyStrength()
 		rsn, _ := ap.GetPropertyRSNFlags()
 		wpa, _ := ap.GetPropertyWPAFlags()
+		label, enterprise := securityLabel(gnm.Nm80211APSec(rsn), gnm.Nm80211APSec(wpa))
 		networks = append(networks, Network{
-			SSID:     ssid,
-			Signal:   int(strength),
-			Security: securityLabel(gnm.Nm80211APSec(rsn), gnm.Nm80211APSec(wpa)),
+			SSID:       ssid,
+			Signal:     int(strength),
+			Security:   label,
+			Enterprise: enterprise,
 		})
 	}
 	return dedupeStrongest(networks), nil
 }
 
-func (b *nmBackend) Connect(ctx context.Context, ssid, password, iface string) error {
-	dev, err := b.deviceByIface(iface)
+func (b *nmBackend) Connect(ctx context.Context, p ConnectParams) error {
+	dev, err := b.deviceByIface(p.Iface)
 	if err != nil {
 		return err
 	}
@@ -146,25 +154,271 @@ func (b *nmBackend) Connect(ctx context.Context, ssid, password, iface string) e
 	// Build a connection template; NetworkManager fills in the rest.
 	connection := map[string]map[string]any{
 		"802-11-wireless": {
-			"ssid": []byte(ssid),
+			"ssid": []byte(p.SSID),
 		},
 	}
-	if password != "" {
+	switch {
+	case p.enterprise():
+		// WPA-Enterprise (802.1X/EAP): username + password checked by a RADIUS
+		// server through an EAP tunnel. PEAP/TTLS with MSCHAPv2 is the common
+		// username/password combination (eduroam, most corporate networks).
+		eap := p.EAP
+		if eap == "" {
+			eap = "peap"
+		}
+		phase2 := p.Phase2
+		if phase2 == "" {
+			phase2 = "mschapv2"
+		}
+		connection["802-11-wireless-security"] = map[string]any{"key-mgmt": "wpa-eap"}
+		x := map[string]any{
+			"eap":         []string{eap},
+			"identity":    p.Identity,
+			"password":    p.Password,
+			"phase2-auth": phase2,
+		}
+		if p.AnonymousIdentity != "" {
+			x["anonymous-identity"] = p.AnonymousIdentity
+		}
+		connection["802-1x"] = x
+	case p.Password != "":
 		connection["802-11-wireless-security"] = map[string]any{
 			"key-mgmt": "wpa-psk",
-			"psk":      password,
+			"psk":      p.Password,
 		}
 	}
 
+	// AddAndActivateConnection always creates a *new* saved profile, so without
+	// this every reconnect to the same network would leave another duplicate in
+	// the saved list. Delete any existing profiles for this SSID first, so a
+	// reconnect updates the network in place (and self-heals past duplicates).
+	b.removeProfilesForSSID(p.SSID)
+
 	active, err := b.nm.AddAndActivateConnection(connection, dev)
 	if err != nil {
-		return fmt.Errorf("connecting to %q: %w", ssid, err)
+		return fmt.Errorf("connecting to %q: %w", p.SSID, err)
 	}
 	// AddAndActivateConnection returns the instant NM *starts* connecting, so
 	// wait for the new connection to actually finish activating (or fail). This
 	// is what lets the UI report a truthful result instead of "connected" while
 	// the handshake is still in flight.
-	return waitForActivation(ctx, active, ssid)
+	return waitForActivation(ctx, active, p.SSID)
+}
+
+// SavedConnections lists NetworkManager's remembered Wi-Fi profiles, marking the
+// one that's currently active so the UI can show "in use".
+func (b *nmBackend) SavedConnections(_ context.Context) ([]SavedConnection, error) {
+	conns, err := b.settings.ListConnections()
+	if err != nil {
+		return nil, fmt.Errorf("listing saved connections: %w", err)
+	}
+
+	// Collect the UUIDs of the connections currently activated, to flag "in use".
+	activeUUID := map[string]bool{}
+	if acs, err := b.nm.GetPropertyActiveConnections(); err == nil {
+		for _, ac := range acs {
+			if u, err := ac.GetPropertyUUID(); err == nil {
+				activeUUID[u] = true
+			}
+		}
+	}
+
+	// NetworkManager can hold several profiles for the same SSID (a reconnect used
+	// to add a new one). The user thinks of that as one network, so collapse them
+	// by SSID: auto-join/active are ORed across the group, and the active profile
+	// (else the first) provides the representative UUID that Forget/auto-join act
+	// through — those operations cascade to every profile for the SSID.
+	bySSID := map[string]*SavedConnection{}
+	for _, c := range conns {
+		s, err := c.GetSettings()
+		if err != nil {
+			continue
+		}
+		conn := s["connection"]
+		if conn == nil {
+			continue
+		}
+		if t, _ := conn["type"].(string); t != "802-11-wireless" {
+			continue // only Wi-Fi profiles
+		}
+		uuid, _ := conn["uuid"].(string)
+		name, _ := conn["id"].(string)
+		ssid := ssidFromSettings(s)
+		key := ssid
+		if key == "" {
+			key = name // hidden network: fall back to the profile name
+		}
+		active := activeUUID[uuid]
+
+		if g := bySSID[key]; g != nil {
+			g.Autoconnect = g.Autoconnect || autoconnectEnabled(conn)
+			if active {
+				g.Active = true
+				g.UUID = uuid // prefer the active profile as the representative
+			}
+			continue
+		}
+		bySSID[key] = &SavedConnection{
+			UUID:        uuid,
+			Name:        name,
+			SSID:        ssid,
+			Security:    savedSecurityLabel(s),
+			Autoconnect: autoconnectEnabled(conn),
+			Active:      active,
+		}
+	}
+
+	out := make([]SavedConnection, 0, len(bySSID))
+	for _, g := range bySSID {
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// removeProfilesForSSID deletes every saved Wi-Fi profile for ssid. Used before
+// (re)connecting so profiles are replaced in place instead of piling up.
+func (b *nmBackend) removeProfilesForSSID(ssid string) {
+	conns, err := b.settings.ListConnections()
+	if err != nil {
+		return
+	}
+	for _, c := range conns {
+		if s, err := c.GetSettings(); err == nil && ssidFromSettings(s) == ssid {
+			_ = c.Delete()
+		}
+	}
+}
+
+// ssidForUUID returns the SSID of a saved profile.
+func (b *nmBackend) ssidForUUID(uuid string) (string, error) {
+	c, err := b.settings.GetConnectionByUUID(uuid)
+	if err != nil {
+		return "", err
+	}
+	s, err := c.GetSettings()
+	if err != nil {
+		return "", err
+	}
+	return ssidFromSettings(s), nil
+}
+
+// SetAutoconnect enables or disables auto-join for a network, applied to every
+// saved profile with the given profile's SSID (so it holds even if duplicate
+// profiles exist). Stored secrets are preserved by the update — the same thing
+// `nmcli connection modify … connection.autoconnect` does.
+func (b *nmBackend) SetAutoconnect(_ context.Context, uuid string, enabled bool) error {
+	ssid, err := b.ssidForUUID(uuid)
+	if err != nil {
+		return fmt.Errorf("no saved connection %q", uuid)
+	}
+	conns, err := b.settings.ListConnections()
+	if err != nil {
+		return fmt.Errorf("listing saved connections: %w", err)
+	}
+	found := false
+	for _, c := range conns {
+		s, err := c.GetSettings()
+		if err != nil || ssidFromSettings(s) != ssid {
+			continue
+		}
+		if s["connection"] == nil {
+			s["connection"] = map[string]any{}
+		}
+		s["connection"]["autoconnect"] = enabled
+		if err := c.Update(s); err != nil {
+			return fmt.Errorf("updating connection: %w", err)
+		}
+		found = true
+	}
+	if !found {
+		return fmt.Errorf("no saved connection %q", uuid)
+	}
+	return nil
+}
+
+// ForgetConnection forgets a network: it deletes every saved profile sharing the
+// given profile's SSID, so no duplicate is left behind.
+func (b *nmBackend) ForgetConnection(_ context.Context, uuid string) error {
+	if uuid == "" {
+		return fmt.Errorf("uuid is required")
+	}
+	ssid, err := b.ssidForUUID(uuid)
+	if err != nil || ssid == "" {
+		// Couldn't resolve an SSID — fall back to deleting just this profile.
+		c, e := b.settings.GetConnectionByUUID(uuid)
+		if e != nil {
+			return fmt.Errorf("no saved connection %q", uuid)
+		}
+		return c.Delete()
+	}
+	b.removeProfilesForSSID(ssid)
+	return nil
+}
+
+// ssidFromSettings pulls the SSID (stored as raw bytes) out of a connection's
+// settings, or "" if absent.
+func ssidFromSettings(s gnm.ConnectionSettings) string {
+	w := s["802-11-wireless"]
+	if w == nil {
+		return ""
+	}
+	if raw, ok := w["ssid"].([]byte); ok {
+		return string(raw)
+	}
+	return ""
+}
+
+// savedSecurityLabel summarizes a saved profile's security from its settings.
+func savedSecurityLabel(s gnm.ConnectionSettings) string {
+	if s["802-1x"] != nil {
+		return "Enterprise"
+	}
+	sec := s["802-11-wireless-security"]
+	if sec == nil {
+		return "Open"
+	}
+	switch km, _ := sec["key-mgmt"].(string); km {
+	case "wpa-psk":
+		return "WPA/WPA2"
+	case "sae":
+		return "WPA3"
+	case "wpa-eap":
+		return "Enterprise"
+	default:
+		return "Secured"
+	}
+}
+
+// autoconnectEnabled reads the "connection.autoconnect" flag; NetworkManager's
+// default when unset is true.
+func autoconnectEnabled(conn map[string]any) bool {
+	if v, ok := conn["autoconnect"].(bool); ok {
+		return v
+	}
+	return true
+}
+
+// Connectivity reports NetworkManager's internet-reachability check, which is
+// what distinguishes "online" from "behind a captive portal" (the login-page
+// networks) — a distinction a plain reachability probe can't make.
+func (b *nmBackend) Connectivity(_ context.Context) (string, error) {
+	c, err := b.nm.GetPropertyConnectivity()
+	if err != nil {
+		return "unknown", err
+	}
+	switch c {
+	case gnm.NmConnectivityFull:
+		return "full", nil
+	case gnm.NmConnectivityPortal:
+		return "portal", nil
+	case gnm.NmConnectivityLimited:
+		return "limited", nil
+	case gnm.NmConnectivityNone:
+		return "none", nil
+	default:
+		return "unknown", nil
+	}
 }
 
 // waitForActivation blocks until the active connection reaches its final state:
@@ -237,16 +491,23 @@ func waitForScan(ctx context.Context, w gnm.DeviceWireless, before int64) {
 	}
 }
 
-// securityLabel maps NetworkManager's RSN/WPA flag bitmasks to a short label.
-func securityLabel(rsn, wpa gnm.Nm80211APSec) string {
+// securityLabel maps NetworkManager's RSN/WPA flag bitmasks to a short label and
+// reports whether the network is WPA-Enterprise (802.1X) — the "-Enterprise"
+// variants need a username/password (or certificate), not a shared passphrase.
+func securityLabel(rsn, wpa gnm.Nm80211APSec) (label string, enterprise bool) {
+	enterprise = (rsn|wpa)&gnm.Nm80211APSecKeyMgmt8021X != 0
 	switch {
 	case rsn&gnm.Nm80211APSecKeyMgmtSAE != 0:
-		return "WPA3"
+		label = "WPA3"
 	case rsn != 0:
-		return "WPA2"
+		label = "WPA2"
 	case wpa != 0:
-		return "WPA"
+		label = "WPA"
 	default:
-		return "Open"
+		label = "Open"
 	}
+	if enterprise {
+		label += "-Enterprise"
+	}
+	return label, enterprise
 }

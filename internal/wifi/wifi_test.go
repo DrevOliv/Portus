@@ -9,7 +9,7 @@ import (
 func TestFakeBackendConnectRecordsCall(t *testing.T) {
 	fake := NewFakeBackend()
 
-	err := fake.Connect(context.Background(), "HomeNet", "secret", "wlan1")
+	err := fake.Connect(context.Background(), ConnectParams{SSID: "HomeNet", Password: "secret", Iface: "wlan1"})
 	if err != nil {
 		t.Fatalf("Connect returned error: %v", err)
 	}
@@ -28,7 +28,7 @@ func TestFakeBackendConnectPropagatesError(t *testing.T) {
 	fake := NewFakeBackend()
 	fake.ConnectErr = context.DeadlineExceeded
 
-	if err := fake.Connect(context.Background(), "X", "", "wlan1"); err == nil {
+	if err := fake.Connect(context.Background(), ConnectParams{SSID: "X", Iface: "wlan1"}); err == nil {
 		t.Fatal("expected Connect to return the configured error")
 	}
 }

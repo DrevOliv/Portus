@@ -54,6 +54,10 @@ func (s *Server) routes() {
 			r.Post("/connect", s.handleWifiConnect())
 			r.Post("/disconnect", s.handleWifiDisconnect())
 
+			r.Get("/connections", s.handleWifiConnections())                          // remembered profiles
+			r.Delete("/connections/{uuid}", s.handleWifiForget())                     // forget one
+			r.Post("/connections/{uuid}/autoconnect", s.handleWifiSetAutoconnect())   // toggle auto-join
+
 			r.Route("/ap", func(r chi.Router) {
 				r.Get("/config", s.handleAPConfig())    // AP name/password/country
 				r.Put("/config", s.handleSetAPConfig()) // change + re-apply

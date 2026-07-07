@@ -1,13 +1,17 @@
 import { useState } from "react";
 import { Card, CardHeader } from "../components/ui/Card";
+import { Button } from "../components/ui/Button";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { Toggle } from "../components/ui/Toggle";
 import { Spinner } from "../components/ui/Spinner";
 import { StatusDot, StatusPill } from "../components/ui/Status";
 import { WifiJoinList } from "../components/WifiJoinList";
 import { IconGlobe, IconRefresh, IconWifi } from "../components/ui/icons";
 import { useToast } from "../components/ui/Toast";
 import { api } from "../lib/api";
+import type { SavedConnection, WifiCredentials } from "../lib/types";
 import { usePolling } from "../hooks/usePolling";
-import { DataRow, Note, Page, PageHeader, uplinkHealth } from "./common";
+import { CaptivePortalNote, DataRow, Note, Page, PageHeader, uplinkHealth } from "./common";
 
 // The Internet page: the detailed uplink view — which link owns the default
 // route, every candidate link's live state, and (when a Wi-Fi uplink exists)
@@ -42,12 +46,14 @@ export function Internet() {
           <DataRow label="IP address" value={up?.ipv4 || "—"} mono />
           <DataRow label="Gateway" value={up?.gateway || "—"} mono />
         </div>
-        {active !== "none" && !up?.internet && (
+        {active !== "none" && up?.captive_portal ? (
+          <CaptivePortalNote />
+        ) : active !== "none" && !up?.internet ? (
           <Note tone="bad">
             Connected to a network, but the internet isn't reachable. Check the upstream connection (the modem/router this
             Pi connects to may be offline).
           </Note>
-        )}
+        ) : null}
       </Card>
 
       {up && up.links.length > 0 && (
@@ -94,7 +100,93 @@ export function Internet() {
           </Note>
         </Card>
       )}
+
+      <SavedNetworks />
     </Page>
+  );
+}
+
+// SavedNetworks lists the Wi-Fi profiles the router remembers, and lets you flip
+// auto-join or forget each one. Hidden entirely when there are none.
+function SavedNetworks() {
+  const toast = useToast();
+  const { data: saved, refresh } = usePolling(api.wifi.connections, 0);
+  const [confirm, setConfirm] = useState<SavedConnection | null>(null);
+  const [busy, setBusy] = useState<string | null>(null); // "<uuid>:forget" | "<uuid>:auto"
+
+  const list = saved ?? [];
+  if (list.length === 0) return null;
+
+  async function forget(c: SavedConnection) {
+    setBusy(`${c.uuid}:forget`);
+    try {
+      await api.wifi.forget(c.uuid);
+      toast.success(`Forgot ${c.ssid || c.name}`);
+      setConfirm(null);
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not forget the network");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function setAuto(c: SavedConnection, enabled: boolean) {
+    setBusy(`${c.uuid}:auto`);
+    try {
+      await api.wifi.setAutoconnect(c.uuid, enabled);
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not update the network");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader icon={<IconWifi />} title="Saved networks" subtitle="Networks this router remembers and can auto-join." />
+      <div className="grid gap-2">
+        {list.map((c) => (
+          <div key={c.uuid} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-hairline bg-surface-2 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-2 truncate text-sm font-medium text-fg">
+                {c.ssid || c.name}
+                {c.active && <StatusPill tone="good">In use</StatusPill>}
+              </p>
+              <p className="truncate text-xs text-faint">{c.security}</p>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              Auto-join
+              <Toggle
+                checked={c.autoconnect}
+                loading={busy === `${c.uuid}:auto`}
+                onChange={(v) => setAuto(c, v)}
+                label={`Auto-join ${c.ssid || c.name}`}
+              />
+            </label>
+            <Button variant="ghost" onClick={() => setConfirm(c)} loading={busy === `${c.uuid}:forget`}>
+              Forget
+            </Button>
+          </div>
+        ))}
+      </div>
+
+      <ConfirmDialog
+        open={!!confirm}
+        danger
+        title="Forget this network?"
+        message={
+          confirm
+            ? `The router will no longer auto-join “${confirm.ssid || confirm.name}.” You can add it again by connecting.`
+            : ""
+        }
+        confirmLabel="Forget"
+        loading={busy?.endsWith(":forget") ?? false}
+        onConfirm={() => confirm && forget(confirm)}
+        onCancel={() => setConfirm(null)}
+      />
+    </Card>
   );
 }
 
@@ -107,10 +199,10 @@ function NearbyNetworks({ connectedSSID, onChanged }: { connectedSSID: string; o
   const [connectingSSID, setConnectingSSID] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
 
-  async function connect(ssid: string, password: string) {
+  async function connect(ssid: string, creds: WifiCredentials) {
     setConnectingSSID(ssid);
     try {
-      await api.wifi.connect(ssid, password);
+      await api.wifi.connect({ ssid, ...creds });
       toast.success(`Connected to ${ssid}`);
       onChanged();
       void refresh();
@@ -164,7 +256,7 @@ function NearbyNetworks({ connectedSSID, onChanged }: { connectedSSID: string; o
           connectedSSID={connectedSSID}
           connectingSSID={connectingSSID}
           disconnecting={disconnecting}
-          onConnect={(ssid, password) => connect(ssid, password)}
+          onConnect={(ssid, creds) => connect(ssid, creds)}
           onDisconnect={disconnect}
         />
       )}

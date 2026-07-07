@@ -12,6 +12,7 @@ import { cn } from "../lib/cn";
 // no uplink at all. Being on a network is not the same as being online.
 export function uplinkHealth(up: Uplink | null): { tone: Tone; label: string; online: boolean } {
   if (!up || up.active === "none") return { tone: "bad", label: "Offline", online: false };
+  if (up.captive_portal) return { tone: "warn", label: "Sign-in required", online: false };
   if (!up.internet) return { tone: "warn", label: "No internet", online: false };
   return { tone: "good", label: "Online", online: true };
 }
@@ -94,6 +95,31 @@ export function UnsavedBadge({ show }: { show: boolean }) {
         </motion.span>
       )}
     </AnimatePresence>
+  );
+}
+
+// CaptivePortalNote explains a "sign-in page" network and how to get past it.
+// The router has no browser, but because it NATs everything behind one uplink,
+// a client on its hotspot that completes the portal authorizes the whole router.
+// The link points at a plain-HTTP site so the portal reliably intercepts it
+// (HTTPS pages can't be redirected, so they'd just fail instead of showing it).
+export function CaptivePortalNote() {
+  return (
+    <div className="rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-sm">
+      <p className="font-medium text-fg">This network needs you to sign in</p>
+      <p className="mt-0.5 text-muted">
+        It's a captive-portal network (an accept-terms or login page). Open the sign-in page from a device connected to
+        this router's hotspot and complete it — that authorizes the router, and every connected device gets online.
+      </p>
+      <a
+        href="http://neverssl.com"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="no-tap-highlight mt-3 inline-flex h-10 items-center gap-1.5 rounded-full bg-fg px-4 text-sm font-medium text-ink transition-colors hover:bg-white"
+      >
+        Open sign-in page ↗
+      </a>
+    </div>
   );
 }
 

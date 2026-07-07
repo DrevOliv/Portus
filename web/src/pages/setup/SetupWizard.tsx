@@ -121,7 +121,9 @@ export function SetupWizard({ status, onComplete }: { status: SetupStatus; onCom
         <Stepper step={step} />
 
         <div className="relative mt-6 min-h-[19rem]">
-          <AnimatePresence mode="wait" custom={dir} initial={false}>
+          {/* popLayout, not "wait": the next step mounts immediately (keeping the
+              slide) so a hung exit can't leave the wizard blank (see App.tsx). */}
+          <AnimatePresence mode="popLayout" custom={dir} initial={false}>
             <motion.div
               key={step}
               custom={dir}

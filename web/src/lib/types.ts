@@ -9,7 +9,34 @@ export interface WifiInterface {
 export interface WifiNetwork {
   ssid: string;
   signal: number; // 0–100
-  security: string; // "WPA2", "WPA3", "Open", ...
+  security: string; // "WPA2", "WPA3", "Open", "WPA2-Enterprise", ...
+  enterprise: boolean; // WPA-Enterprise (802.1X): needs a username, not a shared password
+}
+
+// The body of POST /api/wifi/connect. For a personal network only password is
+// set; for an enterprise (802.1X) network identity + password (+ optional EAP
+// details) are set.
+export interface WifiConnectRequest {
+  ssid: string;
+  password?: string;
+  identity?: string;
+  anonymous_identity?: string;
+  eap?: string; // "peap" | "ttls"
+  phase2?: string; // "mschapv2"
+}
+
+// The credential fields of a join (everything except the SSID) — what the join
+// form collects and hands back.
+export type WifiCredentials = Omit<WifiConnectRequest, "ssid">;
+
+// A Wi-Fi network the router remembers (a NetworkManager profile it can auto-join).
+export interface SavedConnection {
+  uuid: string; // stable id, used to forget it
+  name: string;
+  ssid: string;
+  security: string; // "Open" | "WPA/WPA2" | "WPA3" | "Enterprise"
+  autoconnect: boolean;
+  active: boolean; // currently in use
 }
 
 export interface SetupDefaults {
@@ -55,6 +82,7 @@ export interface Uplink {
   gateway: string;
   links: UplinkLink[];
   internet: boolean; // true = reached the public internet, not just linked to a network
+  captive_portal: boolean; // hijacked by a sign-in page (accept-terms / login network)
 }
 
 // The access-point settings the admin can edit (name, WPA2 passphrase, country).

@@ -37,7 +37,9 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
         />
         {right && <div className="absolute inset-y-0 right-1.5 flex items-center">{right}</div>}
       </div>
-      <AnimatePresence initial={false} mode="wait">
+      {/* popLayout, not "wait": the incoming hint/error renders immediately so a
+          stuck exit animation can never blank the slot (see App.tsx). */}
+      <AnimatePresence initial={false} mode="popLayout">
         {error ? (
           <motion.p
             key="err"

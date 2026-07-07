@@ -172,7 +172,7 @@ func (s *Server) handleSetupSubmit() http.HandlerFunc {
 		if req.UpstreamSSID != "" && req.UpstreamIface != "" {
 			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 			defer cancel()
-			if err := s.wifi.Connect(ctx, req.UpstreamSSID, req.UpstreamPassword, req.UpstreamIface); err != nil {
+			if err := s.wifi.Connect(ctx, wifi.ConnectParams{SSID: req.UpstreamSSID, Iface: req.UpstreamIface, Password: req.UpstreamPassword}); err != nil {
 				// Setup still succeeded; report the upstream issue non-fatally.
 				s.log.Warn("upstream connect during setup failed", "err", err)
 			}

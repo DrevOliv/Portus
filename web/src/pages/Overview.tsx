@@ -11,9 +11,9 @@ import { IconBroadcast, IconGlobe, IconRefresh, IconShield, IconWifi } from "../
 import { useToast } from "../components/ui/Toast";
 import { rise } from "../lib/motion";
 import { api } from "../lib/api";
-import type { WifiLinkStatus } from "../lib/types";
+import type { WifiCredentials, WifiLinkStatus } from "../lib/types";
 import { usePolling } from "../hooks/usePolling";
-import { Page, PageHeader, uplinkHealth } from "./common";
+import { CaptivePortalNote, Page, PageHeader, uplinkHealth } from "./common";
 
 // The home screen is a live control panel: see the active uplink, join Wi-Fi
 // from an auto-refreshing list, and flip Tailscale / the hotspot — all without
@@ -88,6 +88,12 @@ function UplinkPanel() {
             ))}
           </div>
         )}
+
+        {up?.captive_portal && (
+          <div className="mt-4">
+            <CaptivePortalNote />
+          </div>
+        )}
       </Card>
     </motion.div>
   );
@@ -138,10 +144,10 @@ function WifiScanner({ link, onConnected }: { link: WifiLinkStatus | null; onCon
   const [connectingSSID, setConnectingSSID] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
 
-  async function connect(ssid: string, password: string) {
+  async function connect(ssid: string, creds: WifiCredentials) {
     setConnectingSSID(ssid);
     try {
-      await api.wifi.connect(ssid, password);
+      await api.wifi.connect({ ssid, ...creds });
       toast.success(`Connected to ${ssid}`);
       onConnected();
       void refresh();
@@ -184,7 +190,7 @@ function WifiScanner({ link, onConnected }: { link: WifiLinkStatus | null; onCon
           connectedSSID={link?.connected ? link.ssid : ""}
           connectingSSID={connectingSSID}
           disconnecting={disconnecting}
-          onConnect={(ssid, password) => connect(ssid, password)}
+          onConnect={(ssid, creds) => connect(ssid, creds)}
           onDisconnect={disconnect}
         />
       )}
