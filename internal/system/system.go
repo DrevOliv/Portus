@@ -50,6 +50,17 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	return nil
 }
 
+// Reboot restarts the device via systemd. Like Shutdown, `systemctl reboot`
+// queues the job and returns, so a response can be sent first.
+func (s *Service) Reboot(ctx context.Context) error {
+	res := s.run.Run(ctx, "systemctl", "reboot")
+	if !res.Success {
+		return fmt.Errorf("rebooting: %s", firstLine(res.Stderr))
+	}
+	s.log.Info("reboot requested")
+	return nil
+}
+
 func firstLine(s string) string {
 	for line := range strings.SplitSeq(s, "\n") {
 		if t := strings.TrimSpace(line); t != "" {

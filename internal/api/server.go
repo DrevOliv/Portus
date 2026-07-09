@@ -15,6 +15,7 @@ import (
 	"portus/internal/storage"
 	"portus/internal/system"
 	"portus/internal/tailscale"
+	"portus/internal/updates"
 	"portus/internal/wifi"
 )
 
@@ -34,6 +35,7 @@ type Server struct {
 	jobs      *jobs.Manager
 	storage   *storage.Service
 	sshKeys   *sshkey.Manager
+	updates   *updates.Service
 
 	sessions     *auth.SessionManager
 	secureCookie bool // set the Secure flag on the session cookie (HTTPS only)
@@ -41,7 +43,7 @@ type Server struct {
 
 // New constructs the server and wires up all routes. The dependencies are
 // injected: production passes real implementations, dev/tests pass fakes.
-func New(log *slog.Logger, store *config.Store, wifiBackend wifi.Backend, ap *apnet.Manager, sys *system.Service, ts tailscale.Backend, jobMgr *jobs.Manager, storageSvc *storage.Service, sshKeys *sshkey.Manager) *Server {
+func New(log *slog.Logger, store *config.Store, wifiBackend wifi.Backend, ap *apnet.Manager, sys *system.Service, ts tailscale.Backend, jobMgr *jobs.Manager, storageSvc *storage.Service, sshKeys *sshkey.Manager, updSvc *updates.Service) *Server {
 	s := &Server{
 		log:       log,
 		router:    chi.NewRouter(),
@@ -53,6 +55,7 @@ func New(log *slog.Logger, store *config.Store, wifiBackend wifi.Backend, ap *ap
 		jobs:      jobMgr,
 		storage:   storageSvc,
 		sshKeys:   sshKeys,
+		updates:   updSvc,
 		sessions:  auth.NewSessionManager(sessionTTL),
 		// LAN-only HTTP for now; flip on when served over HTTPS.
 		secureCookie: false,

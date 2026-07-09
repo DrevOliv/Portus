@@ -4,6 +4,8 @@
 
 import type {
   ApConfig,
+  AppUpdateInfo,
+  AppUpdateState,
   BrowseListing,
   ConnectedDevice,
   Drive,
@@ -13,7 +15,9 @@ import type {
   SetupRequest,
   SetupStatus,
   SyncJob,
+  SystemUpdateState,
   TailscaleStatus,
+  UpdateAvailability,
   Uplink,
   WifiConnectRequest,
   WifiInterface,
@@ -114,6 +118,19 @@ export const api = {
 
   system: {
     shutdown: () => post<{ status: string }>("/api/system/shutdown"),
+    reboot: () => post<{ status: string }>("/api/system/reboot"),
+  },
+
+  // Software updates: cached availability (badge/banner), the app self-updater,
+  // and the system (apt) package updater.
+  updates: {
+    availability: () => get<UpdateAvailability>("/api/updates"),
+    appCheck: () => get<AppUpdateInfo>("/api/updates/app"),
+    appApply: () => post<{ status: string }>("/api/updates/app"),
+    appStatus: () => get<AppUpdateState>("/api/updates/app/status"),
+    systemCheck: () => post<{ packages: string[]; count: number }>("/api/updates/system/check"),
+    systemApply: (full = false) => post<{ status: string }>("/api/updates/system", { full }),
+    systemStatus: () => get<SystemUpdateState>("/api/updates/system/status"),
   },
 
   tailscale: {

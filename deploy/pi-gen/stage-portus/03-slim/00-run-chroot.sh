@@ -37,7 +37,11 @@ apt-mark auto 'python3' 'python3-minimal' 'libpython3-stdlib' 'libpython3.*' 2>/
 
 apt-get autoremove --purge -y || true
 apt-get clean
-rm -rf /var/lib/apt/lists/*
+# NB: do NOT `rm -rf /var/lib/apt/lists/*` here. This is the last sub-stage of
+# stage-portus; pi-gen's export-image stage runs next and installs userconf-pi
+# (export-image/01-user-rename). An empty apt index makes that fail with
+# "Unable to locate package userconf-pi". pi-gen's own finalise step clears the
+# lists from the exported image, so we lose no size by leaving them in place.
 
 # Strip documentation, man pages, and unused locales — pure size savings on a
 # headless box (no man reader, a single locale). Keeps English and C.

@@ -2,15 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Card, CardHeader } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { Field, PasswordField } from "../components/ui/Field";
 import { StatusPill } from "../components/ui/Status";
 import { Spinner } from "../components/ui/Spinner";
 import { Wordmark } from "../components/ui/Logo";
-import { IconCheck, IconChevronRight, IconLock, IconLogout, IconSettings, IconSync, IconX } from "../components/ui/icons";
+import { IconCheck, IconChevronRight, IconLock, IconLogout, IconRefresh, IconSettings, IconSync, IconX } from "../components/ui/icons";
 import { useToast } from "../components/ui/Toast";
+import { useUpdates } from "../components/UpdatesProvider";
 import { api } from "../lib/api";
 import { usePolling } from "../hooks/usePolling";
-import type { RsyncSettings } from "../lib/types";
+import type { RsyncSettings, SystemUpdateState } from "../lib/types";
 import { cn } from "../lib/cn";
 import { DataRow, Note, Page, PageHeader, UnsavedBadge } from "./common";
 
@@ -21,6 +23,7 @@ export function Settings({ onLogout }: { onLogout: () => void }) {
   return (
     <Page>
       <PageHeader title="General" subtitle="Device, backups, and your admin account." />
+      <UpdatesCard />
       <DeviceCard />
       <BackupServerCard />
       <AdminPasswordCard />
@@ -33,12 +36,222 @@ export function Settings({ onLogout }: { onLogout: () => void }) {
 }
 
 // ---------------------------------------------------------------------------
+// Updates (app self-update + system apt packages)
+// ---------------------------------------------------------------------------
+
+function UpdatesCard() {
+  const toast = useToast();
+  const { availability, refresh } = useUpdates();
+  const [checking, setChecking] = useState(false);
+  const [confirm, setConfirm] = useState<"app" | "system" | null>(null);
+  const [appPhase, setAppPhase] = useState<"idle" | "applying" | "restarting">("idle");
+  const [sysBusy, setSysBusy] = useState(false);
+  const [sysResult, setSysResult] = useState<SystemUpdateState | null>(null);
+  const [rebooting, setRebooting] = useState(false);
+
+  const app = availability?.app;
+  const sysCount = availability?.system_count ?? 0;
+
+  async function checkNow() {
+    setChecking(true);
+    // Run both checks in parallel and refresh the card as each one lands, so the
+    // fast app (manifest) result shows immediately without waiting on the slow
+    // `apt-get update`. The spinner stays until both have finished.
+    const app = api.updates.appCheck().then(refresh).catch(() => {});
+    const sys = api.updates.systemCheck().then(refresh).catch(() => {});
+    try {
+      await Promise.allSettled([app, sys]);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  // --- app update: apply → (daemon downloads/installs) → restart → reload SPA ---
+  async function applyApp() {
+    setConfirm(null);
+    setAppPhase("applying");
+    try {
+      await api.updates.appApply();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not start the update");
+      setAppPhase("idle");
+    }
+  }
+  useEffect(() => {
+    if (appPhase !== "applying") return;
+    const t = setInterval(async () => {
+      try {
+        const st = await api.updates.appStatus();
+        if (!st.running) {
+          if (st.success) setAppPhase("restarting");
+          else {
+            toast.error(st.error || "Update failed");
+            setAppPhase("idle");
+          }
+        }
+      } catch {
+        setAppPhase("restarting"); // daemon is likely restarting onto the new build
+      }
+    }, 2000);
+    return () => clearInterval(t);
+  }, [appPhase, toast]);
+  useEffect(() => {
+    if (appPhase !== "restarting") return;
+    const t = setInterval(async () => {
+      try {
+        await api.health();
+        window.location.reload(); // daemon is back — load the new embedded SPA
+      } catch {
+        /* still restarting */
+      }
+    }, 2000);
+    return () => clearInterval(t);
+  }, [appPhase]);
+
+  // --- system update: apply → poll status → done (+ reboot if required) ---
+  async function applySystem() {
+    setConfirm(null);
+    setSysBusy(true);
+    setSysResult(null);
+    try {
+      await api.updates.systemApply();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not start the update");
+      setSysBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (!sysBusy) return;
+    const t = setInterval(async () => {
+      try {
+        const st = await api.updates.systemStatus();
+        if (!st.running) {
+          setSysBusy(false);
+          setSysResult(st);
+          if (st.success) {
+            toast.success(st.reboot_required ? "Updated — reboot to finish" : "System updated");
+            void refresh();
+          } else {
+            toast.error(st.error || "Update failed");
+          }
+        }
+      } catch {
+        /* networking may drop mid-update; keep polling until it's back */
+      }
+    }, 3000);
+    return () => clearInterval(t);
+  }, [sysBusy, toast, refresh]);
+
+  async function reboot() {
+    setRebooting(true);
+    try {
+      await api.system.reboot();
+      toast.show("Rebooting…");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Reboot failed");
+      setRebooting(false);
+    }
+  }
+
+  const appUpdating = appPhase !== "idle";
+  const rebootNeeded = sysResult?.reboot_required ?? false;
+
+  return (
+    <Card>
+      <CardHeader
+        icon={<IconSync />}
+        title="Updates"
+        subtitle="Keep Portus and the system current."
+        action={
+          <button
+            onClick={checkNow}
+            aria-label="Check for updates"
+            className="no-tap-highlight grid size-9 place-items-center rounded-full border border-hairline bg-surface text-muted transition-colors hover:text-fg"
+          >
+            <IconRefresh className={cn("size-4", checking && "animate-spin")} />
+          </button>
+        }
+      />
+
+      <div className="grid gap-3">
+        {app?.available && (
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-accent/30 bg-accent/10 p-4">
+            <div className="min-w-0">
+              <p className="font-medium tracking-tight text-fg">App update — v{app.latest}</p>
+              <p className="mt-0.5 truncate text-xs text-muted">
+                Running v{app.current}
+                {app.notes ? ` · ${app.notes}` : ""}
+              </p>
+            </div>
+            <Button onClick={() => setConfirm("app")} loading={appUpdating}>
+              {appPhase === "restarting" ? "Restarting…" : appPhase === "applying" ? "Updating…" : "Update"}
+            </Button>
+          </div>
+        )}
+
+        {sysCount > 0 && (
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-hairline bg-surface-2 p-4">
+            <div className="min-w-0">
+              <p className="font-medium tracking-tight text-fg">
+                {sysCount} system update{sysCount === 1 ? "" : "s"}
+              </p>
+              <p className="mt-0.5 truncate text-xs text-faint">
+                {availability?.system_packages.slice(0, 6).join(", ")}
+                {sysCount > 6 ? "…" : ""}
+              </p>
+            </div>
+            {rebootNeeded ? (
+              <Button variant="secondary" onClick={reboot} loading={rebooting}>Reboot now</Button>
+            ) : (
+              <Button onClick={() => setConfirm("system")} loading={sysBusy}>
+                {sysBusy ? "Updating…" : "Update"}
+              </Button>
+            )}
+          </div>
+        )}
+
+        {rebootNeeded && sysCount === 0 && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-warn/30 bg-warn/5 p-4">
+            <p className="text-sm font-medium text-fg">Reboot required to finish the update.</p>
+            <Button variant="secondary" onClick={reboot} loading={rebooting}>Reboot now</Button>
+          </div>
+        )}
+
+        {!app?.available && sysCount === 0 && !rebootNeeded && (
+          <Note>Everything is up to date{app?.current ? ` — app v${app.current}` : ""}.</Note>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={confirm === "app"}
+        title="Update the app?"
+        message="Portus will download the new version and restart. You'll be disconnected for a few seconds while it reloads."
+        confirmLabel="Update"
+        onConfirm={applyApp}
+        onCancel={() => setConfirm(null)}
+      />
+      <ConfirmDialog
+        open={confirm === "system"}
+        danger
+        title="Install system updates?"
+        message="This may briefly drop the Wi-Fi hotspot, and some updates need a reboot to finish. Continue?"
+        confirmLabel="Update"
+        onConfirm={applySystem}
+        onCancel={() => setConfirm(null)}
+      />
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Device summary
 // ---------------------------------------------------------------------------
 
 function DeviceCard() {
   const { data: hs } = usePolling(api.hotspot.status, 0);
   const { data: up } = usePolling(api.network.status, 0);
+  const { availability } = useUpdates();
+  const version = availability?.app.current;
 
   const uplink = up
     ? up.active === "wifi"
@@ -52,6 +265,7 @@ function DeviceCard() {
     <Card>
       <CardHeader icon={<IconSettings />} title="Device" subtitle="This Portus." action={<StatusPill tone="good" pulse>Set up</StatusPill>} />
       <div className="divide-y divide-hairline">
+        <DataRow label="Version" value={version ? `v${version}` : "…"} mono />
         <DataRow label="Hotspot" value={hs?.ssid || "…"} />
         <DataRow label="AP interface" value={hs?.iface || "…"} mono />
         <DataRow label="Uplink" value={uplink} />
@@ -238,7 +452,9 @@ function KeyAuthBox() {
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
-      <pre className="scroll-slim mt-3 overflow-x-auto rounded-lg border border-hairline bg-ink px-3 py-2 font-mono text-xs text-muted">
+      {/* Wrap the key (break-all) rather than scroll it: a long single-token key
+          would otherwise force the whole page wider than a phone screen. */}
+      <pre className="mt-3 whitespace-pre-wrap break-all rounded-lg border border-hairline bg-ink px-3 py-2 font-mono text-xs text-muted">
         {key || "Generating key…"}
       </pre>
       <p className="mt-2 text-xs text-faint">

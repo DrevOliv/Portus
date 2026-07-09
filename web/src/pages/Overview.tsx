@@ -9,6 +9,7 @@ import type { Tone } from "../components/ui/Status";
 import { WifiJoinList } from "../components/WifiJoinList";
 import { IconBroadcast, IconGlobe, IconRefresh, IconShield, IconWifi } from "../components/ui/icons";
 import { useToast } from "../components/ui/Toast";
+import { useUpdates } from "../components/UpdatesProvider";
 import { rise } from "../lib/motion";
 import { api } from "../lib/api";
 import type { WifiCredentials, WifiLinkStatus } from "../lib/types";
@@ -22,6 +23,7 @@ export function Overview() {
   return (
     <Page>
       <PageHeader title="Control panel" subtitle="Connect, toggle, and see everything live." />
+      <UpdateBanner />
       <UplinkPanel />
       <WifiPanel />
       <div className="grid gap-5 sm:grid-cols-2">
@@ -29,6 +31,38 @@ export function Overview() {
         <HotspotPanel />
       </div>
     </Page>
+  );
+}
+
+/* ---------------------------- Update banner ---------------------------- */
+
+// A slim, low-key nudge on the homepage when an update is available — the
+// persistent indicator is the dot on the Settings icon; this is the discovery
+// hint. Hidden when there's nothing to update.
+function UpdateBanner() {
+  const { hasUpdate, availability } = useUpdates();
+  if (!hasUpdate || !availability) return null;
+
+  const appAvail = availability.app.available;
+  const sys = availability.system_count;
+  const label =
+    appAvail && sys > 0
+      ? "App and system updates available"
+      : appAvail
+        ? `App update available${availability.app.latest ? ` — v${availability.app.latest}` : ""}`
+        : `${sys} system update${sys === 1 ? "" : "s"} available`;
+
+  return (
+    <motion.div variants={rise}>
+      <Link
+        to="/settings"
+        className="no-tap-highlight flex items-center gap-3 rounded-2xl border border-accent/30 bg-accent/10 px-4 py-3 text-sm transition-colors hover:bg-accent/15"
+      >
+        <span className="size-2 shrink-0 animate-pulse rounded-full bg-accent" />
+        <span className="flex-1 font-medium text-fg">{label}</span>
+        <span className="text-xs text-muted">Update in Settings →</span>
+      </Link>
+    </motion.div>
   );
 }
 

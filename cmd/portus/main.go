@@ -23,6 +23,7 @@ import (
 	"portus/internal/sysops"
 	"portus/internal/system"
 	"portus/internal/tailscale"
+	"portus/internal/updates"
 	"portus/internal/wifi"
 )
 
@@ -31,7 +32,24 @@ const (
 	defaultAdminUser = "admin"
 )
 
+// version is the running build's version, injected at build time via
+// -ldflags "-X main.version=…" (see the Makefile/Dockerfile). It's what the app
+// self-updater compares against the release manifest.
+var version = "dev"
+
+// updateURL is the default release-manifest URL, baked in at build time via
+// -ldflags "-X main.updateURL=…". It's a fixed vendor constant so every device
+// checks the same server with no per-device config. PORTUS_UPDATE_URL overrides
+// it (for dev/testing/self-hosting). Empty = app self-updates are disabled.
+var updateURL = "http://192.168.2.1:8080/manifest.json"
+
 func main() {
+	// `portus --version` prints the version and exits — used by the self-updater
+	// to sanity-check a freshly downloaded binary before installing it.
+	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-version" || os.Args[1] == "version") {
+		fmt.Println(version)
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
@@ -87,7 +105,17 @@ func run() error {
 	// means the default (/mnt). The ssh identity authenticates remote browsing.
 	storageSvc := storage.New(sysops.Exec{}, "", sshKeys)
 
-	srv := api.New(log, store, wifiBackend, ap, sys, ts, jobMgr, storageSvc, sshKeys)
+	// Updates: system (apt) packages, and the app self-updater. The manifest URL
+	// is the baked-in default, overridable via PORTUS_UPDATE_URL. Empty disables
+	// app updates.
+	manifestURL := os.Getenv("PORTUS_UPDATE_URL")
+	if manifestURL == "" {
+		manifestURL = updateURL
+	}
+	updSvc := updates.New(sysops.Exec{}, log, version, manifestURL)
+	go updSvc.RunBackgroundChecks(ctx) // refresh the update badge/banner on a schedule
+
+	srv := api.New(log, store, wifiBackend, ap, sys, ts, jobMgr, storageSvc, sshKeys, updSvc)
 
 	// --- boot reconcile: bring the system to its desired state ---
 	reconcileCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

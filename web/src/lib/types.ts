@@ -185,6 +185,38 @@ export interface Drive {
   mountpoint: string; // "" if not mounted
 }
 
+// --- updates (mirror internal/updates) ---
+
+export interface AppUpdateInfo {
+  configured: boolean; // false when no release manifest URL is set
+  current: string;
+  latest: string;
+  available: boolean;
+  notes: string;
+}
+
+// The cached "is anything to update?" snapshot the UI polls for the badge/banner.
+export interface UpdateAvailability {
+  app: AppUpdateInfo;
+  system_packages: string[];
+  system_count: number;
+  app_checked_at?: string;
+  system_checked_at?: string;
+}
+
+export interface AppUpdateState {
+  running: boolean;
+  success: boolean;
+  error?: string;
+}
+
+export interface SystemUpdateState {
+  running: boolean;
+  success: boolean;
+  error?: string;
+  reboot_required: boolean;
+}
+
 export interface BrowseEntry {
   name: string;
   path: string;

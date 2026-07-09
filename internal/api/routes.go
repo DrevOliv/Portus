@@ -32,6 +32,21 @@ func (s *Server) routes() {
 
 		r.Route("/system", func(r chi.Router) {
 			r.Post("/shutdown", s.handleShutdown())
+			r.Post("/reboot", s.handleReboot())
+		})
+
+		// Updates: cached availability (for the badge/banner), plus the app
+		// self-updater and the system (apt) package updater.
+		r.Route("/updates", func(r chi.Router) {
+			r.Get("/", s.handleUpdatesAvailability())
+
+			r.Get("/app", s.handleAppUpdateCheck())        // live check
+			r.Post("/app", s.handleAppUpdate())            // download+install+restart
+			r.Get("/app/status", s.handleAppUpdateStatus())
+
+			r.Post("/system/check", s.handleSystemUpdateCheck()) // live apt check
+			r.Post("/system", s.handleSystemUpdate())            // apt upgrade
+			r.Get("/system/status", s.handleSystemUpdateStatus())
 		})
 
 		r.Route("/auth", func(r chi.Router) {

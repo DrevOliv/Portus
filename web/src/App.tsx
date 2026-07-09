@@ -12,6 +12,7 @@ import type { SetupStatus } from "./lib/types";
 import { Logo } from "./components/ui/Logo";
 import { ToastProvider } from "./components/ui/Toast";
 import { AppShell } from "./components/AppShell";
+import { UpdatesProvider } from "./components/UpdatesProvider";
 import { Login } from "./pages/Login";
 import { SetupWizard } from "./pages/setup/SetupWizard";
 import { Overview } from "./pages/Overview";
@@ -88,9 +89,11 @@ export default function App() {
 function AuthedApp({ onLogout }: { onLogout: () => void }) {
   return (
     <BrowserRouter>
-      <AppShell>
-        <AnimatedRoutes onLogout={onLogout} />
-      </AppShell>
+      <UpdatesProvider>
+        <AppShell>
+          <AnimatedRoutes onLogout={onLogout} />
+        </AppShell>
+      </UpdatesProvider>
     </BrowserRouter>
   );
 }

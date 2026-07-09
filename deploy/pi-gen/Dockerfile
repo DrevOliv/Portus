@@ -19,6 +19,9 @@ RUN npm run build
 
 # --- Stage 1b: compile the arm64 daemon ------------------------------------
 FROM golang:1.26 AS gobuild
+# Version stamped into the binary (main.version). Passed with
+# `docker build --build-arg VERSION=…`; `make image` forwards it from ./VERSION.
+ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -27,12 +30,14 @@ COPY . .
 # web/dist held in the build context (it's git-ignored / .dockerignore'd).
 COPY --from=webbuild /web/dist ./web/dist
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
-    go build -o /out/portus ./cmd/portus
+    go build -ldflags "-X main.version=${VERSION}" -o /out/portus ./cmd/portus
 
 # --- Stage 2: pi-gen build environment -------------------------------------
 # Match the target release so debootstrap knows the "trixie" suite.
 FROM debian:trixie AS imgbuild
 ARG PIGEN_BRANCH=arm64
+# Same version arg as the Go stage, so the .img is named for the app it bundles.
+ARG VERSION=dev
 
 # Just enough to clone pi-gen.
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
@@ -52,6 +57,9 @@ RUN apt-get update && \
 # Our custom stage, config, systemd unit, and the compiled binary.
 COPY deploy/pi-gen/stage-portus /pi-gen/stage-portus
 COPY deploy/pi-gen/config /pi-gen/config
+# Stamp the version into the image name: pi-gen outputs <date>-<IMG_NAME>.img,
+# so this yields e.g. 2026-07-07-portus-0.2.0.img.
+RUN sed -i "s/^IMG_NAME=.*/IMG_NAME='portus-${VERSION}'/" /pi-gen/config
 COPY deploy/portus.service \
      /pi-gen/stage-portus/01-portus/files/portus.service
 COPY --from=gobuild /out/portus \

@@ -3,6 +3,7 @@ import { NavLink } from "react-router-dom";
 import { motion } from "motion/react";
 import { cn } from "../lib/cn";
 import { PowerButton } from "./PowerButton";
+import { useUpdates } from "./UpdatesProvider";
 import { Wordmark } from "./ui/Logo";
 import {
   IconBroadcast,
@@ -55,7 +56,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh w-full">
       <Sidebar />
-      <main className="scroll-slim flex-1 px-5 pb-28 pt-6 sm:px-8 sm:pt-10 md:pb-12">
+      {/* min-w-0: without it this flex item defaults to min-width:auto and grows
+          to fit its widest content (e.g. the long SSH-key <pre>), pushing every
+          card off-screen on mobile instead of letting the <pre> scroll. */}
+      <main className="scroll-slim min-w-0 flex-1 px-5 pb-28 pt-6 sm:px-8 sm:pt-10 md:pb-12">
         {children}
       </main>
       <MobileBar />
@@ -65,6 +69,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 function Sidebar() {
+  const { hasUpdate, availability } = useUpdates();
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-hairline px-4 py-6 md:flex">
       <div className="px-2">
@@ -98,7 +103,7 @@ function Sidebar() {
                       />
                     )}
                     <span className="relative z-10 flex items-center gap-3">
-                      <item.icon className={cn("size-5", isActive && "text-accent")} />
+                      <NavIcon Icon={item.icon} className={cn("size-5", isActive && "text-accent")} dot={item.to === "/settings" && hasUpdate} />
                       {item.label}
                     </span>
                   </>
@@ -108,12 +113,26 @@ function Sidebar() {
           </div>
         ))}
       </nav>
-      <div className="mt-auto px-3 text-xs text-faint">v0.1 · on the move</div>
+      <div className="mt-auto px-3 text-xs text-faint">
+        {availability?.app.current ? `v${availability.app.current} · ` : ""}on the move
+      </div>
     </aside>
   );
 }
 
+// NavIcon renders a nav icon with an optional red notification dot (e.g. "an
+// update is available" on the Settings item).
+function NavIcon({ Icon, className, dot }: { Icon: NavItem["icon"]; className?: string; dot?: boolean }) {
+  return (
+    <span className="relative">
+      <Icon className={className} />
+      {dot && <span className="absolute -right-1 -top-1 size-2 rounded-full bg-bad ring-2 ring-ink" />}
+    </span>
+  );
+}
+
 function MobileBar() {
+  const { hasUpdate } = useUpdates();
   return (
     <nav className="glass fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-around border-t border-hairline px-2 pb-[env(safe-area-inset-bottom)] md:hidden">
       {NAV_FLAT.map((item) => (
@@ -130,7 +149,7 @@ function MobileBar() {
         >
           {({ isActive }) => (
             <>
-              <item.icon className="size-5" />
+              <NavIcon Icon={item.icon} className="size-5" dot={item.to === "/settings" && hasUpdate} />
               <span>{item.label}</span>
               {isActive && (
                 <motion.span

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "./Button";
 import { spring } from "../../lib/motion";
@@ -28,7 +29,11 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  return (
+  // Rendered through a portal to <body>: the dialog is position:fixed, and any
+  // ancestor with a transform or filter (e.g. the page-transition wrapper, which
+  // animates translateY + blur) would otherwise become its containing block and
+  // break the full-viewport overlay.
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -76,6 +81,7 @@ export function ConfirmDialog({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

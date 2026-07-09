@@ -29,6 +29,7 @@ import (
 	"portus/internal/sysops"
 	"portus/internal/system"
 	"portus/internal/tailscale"
+	"portus/internal/updates"
 	"portus/internal/wifi"
 )
 
@@ -110,7 +111,12 @@ func run() error {
 	}
 	storageSvc := storage.New(storageRunner, filepath.Join(os.TempDir(), "portus-mnt"), sshKeys)
 
-	srv := api.New(log, store, fakeWifi, ap, sys, ts, jobMgr, storageSvc, sshKeys)
+	// Updates with fake commands (apt/systemctl no-op). Set PORTUS_UPDATE_URL to a
+	// test manifest to exercise the app-update banner in dev.
+	updSvc := updates.New(fakeRunner, log, "dev", os.Getenv("PORTUS_UPDATE_URL"))
+	go updSvc.RunBackgroundChecks(ctx)
+
+	srv := api.New(log, store, fakeWifi, ap, sys, ts, jobMgr, storageSvc, sshKeys, updSvc)
 
 	// --- boot reconcile, same as prod ---
 	reconcileCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
