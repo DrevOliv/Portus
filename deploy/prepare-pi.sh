@@ -17,7 +17,7 @@ fi
 
 echo "==> installing packages"
 apt-get update
-apt-get install -y hostapd dnsmasq network-manager iw
+apt-get install -y hostapd dnsmasq network-manager iw nftables
 
 # hostapd ships masked on Raspberry Pi OS; unmask so we can start it.
 echo "==> unmasking hostapd"
@@ -33,7 +33,8 @@ systemctl disable --now dnsmasq || true
 echo "==> unblocking wifi radios"
 rfkill unblock wlan || true
 
-# Enable IP forwarding now so NAT works once we add it (harmless otherwise).
+# NAT itself is installed by the daemon (nft -f, see apnet.ApplyFirewall); the
+# kernel still needs forwarding switched on for it to have any effect.
 echo "==> enabling ip_forward"
 echo 'net.ipv4.ip_forward=1' >/etc/sysctl.d/99-portus.conf
 sysctl --system >/dev/null

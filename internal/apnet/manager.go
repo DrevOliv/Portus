@@ -50,6 +50,7 @@ func NewManager(run sysops.Runner, nm NMController, paths Paths, log *slog.Logge
 //  2. give the interface a static IP (NM no longer does)
 //  3. render + (re)start hostapd, rolling back the config if it won't come up
 //  4. render + (re)start dnsmasq to serve DHCP
+//  5. install the NAT ruleset so those clients can reach the internet
 func (m *Manager) ApplyAP(ctx context.Context, w config.Wifi) error {
 	if w.ApIface == "" {
 		return errors.New("no AP interface configured")
@@ -91,7 +92,31 @@ func (m *Manager) ApplyAP(ctx context.Context, w config.Wifi) error {
 		return fmt.Errorf("dnsmasq did not come up: %w", err)
 	}
 
+	// 5. NAT, so the clients dnsmasq just addressed can actually get out.
+	if err := m.ApplyFirewall(ctx); err != nil {
+		return err
+	}
+
 	m.log.Info("access point applied", "iface", w.ApIface, "ssid", w.ApSSID)
+	return nil
+}
+
+// ApplyFirewall installs the nftables ruleset that NATs AP-client traffic out of
+// whichever interface currently holds the default route.
+//
+// Idempotent, and safe to call on every boot: `nft -f` swaps the whole table in
+// a single transaction. An invalid ruleset is rejected wholesale and the kernel
+// keeps its previous rules, which is why — unlike hostapd — there is nothing to
+// roll back here.
+//
+// The rules live in the kernel, not on disk: nothing persists them across a
+// reboot, and nothing needs to. Reconcile re-runs ApplyAP at boot, which is the
+// same lifecycle hostapd and dnsmasq already have — the daemon owns this state.
+func (m *Manager) ApplyFirewall(ctx context.Context) error {
+	if res := m.run.RunInput(ctx, renderNftables(), "nft", "-f", "-"); !res.Success {
+		return fmt.Errorf("loading nftables ruleset: %s", firstLine(res.Stderr))
+	}
+	m.log.Info("firewall applied", "subnet", apSubnetCIDR)
 	return nil
 }
 
@@ -127,6 +152,9 @@ func (m *Manager) ReleaseAP(ctx context.Context, iface string) error {
 // StopAP takes the access point down. It's idempotent: if hostapd isn't running
 // (never came up, already stopped, or the unit isn't even loaded), that's the
 // desired end state, so we treat it as success rather than erroring.
+//
+// The nftables table is left installed: with no clients on the AP subnet it can
+// match nothing, and leaving it means a later start needn't race to reinstall it.
 func (m *Manager) StopAP(ctx context.Context) error {
 	if !m.Running(ctx) {
 		m.log.Info("StopAP: hostapd already inactive; nothing to do")

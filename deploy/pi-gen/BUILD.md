@@ -121,7 +121,8 @@ sub-stages, so a list at the stage root is silently ignored (nothing installs).
 | `dnsmasq` | DHCP for AP clients |
 | `network-manager` | the network stack; the daemon drives it over D-Bus |
 | `iw` | wireless tooling (present for diagnostics) |
-| `iptables` | NAT / forwarding (for internet sharing) |
+| `nftables` | NAT for internet sharing; the daemon loads its ruleset with `nft -f` |
+| `iptables` | the iptables-nft compat layer, for tailscale |
 | `rfkill` | unblock the wifi radio |
 | `ca-certificates`, `curl` | needed to fetch the tailscale repo/key |
 

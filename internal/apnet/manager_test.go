@@ -78,6 +78,66 @@ func TestApplyAPRendersFilesAndConverges(t *testing.T) {
 	assertRan(t, fake, "systemctl restart dnsmasq")
 }
 
+// ApplyAP must leave the clients it just addressed able to reach the internet.
+// The ruleset travels on stdin rather than a file, so that's where to look.
+func TestApplyAPInstallsNAT(t *testing.T) {
+	fake := &sysops.FakeRunner{Result: sysops.Result{Success: true}}
+	m := NewManager(fake, &fakeNM{}, PathsUnder(t.TempDir()), slogDiscard())
+
+	if err := m.ApplyAP(context.Background(), testWifi()); err != nil {
+		t.Fatalf("ApplyAP: %v", err)
+	}
+
+	assertRan(t, fake, "nft -f -")
+	if got := stdinOf(t, fake, "nft"); got != renderNftables() {
+		t.Errorf("nft was fed a different ruleset than we render:\n%s", got)
+	}
+}
+
+// Reboot persistence: nothing writes these rules to disk, so the boot-time
+// reconcile is the only thing that puts them back.
+func TestReconcileInstallsNAT(t *testing.T) {
+	fake := &sysops.FakeRunner{Result: sysops.Result{Success: true}}
+	m := NewManager(fake, &fakeNM{}, PathsUnder(t.TempDir()), slogDiscard())
+
+	cfg := config.Config{SetupComplete: true, Wifi: testWifi()}
+	if err := m.Reconcile(context.Background(), cfg); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	assertRan(t, fake, "nft -f -")
+}
+
+// Before setup there is no AP, so nothing should touch the firewall.
+func TestReconcileSkipsNATBeforeSetup(t *testing.T) {
+	fake := &sysops.FakeRunner{Result: sysops.Result{Success: true}}
+	m := NewManager(fake, &fakeNM{}, PathsUnder(t.TempDir()), slogDiscard())
+
+	if err := m.Reconcile(context.Background(), config.Config{SetupComplete: false}); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.Calls) != 0 {
+		t.Errorf("expected no commands before setup, ran: %+v", fake.Calls)
+	}
+}
+
+// A rejected ruleset means clients have no internet, so it must fail the apply
+// rather than logging and carrying on.
+func TestApplyFirewallSurfacesNftFailure(t *testing.T) {
+	fake := &sysops.FakeRunner{
+		Result:    sysops.Result{Success: true},
+		ResultFor: map[string]sysops.Result{"nft": {Stderr: "syntax error, unexpected masquerade"}},
+	}
+	m := NewManager(fake, &fakeNM{}, PathsUnder(t.TempDir()), slogDiscard())
+
+	err := m.ApplyFirewall(context.Background())
+	if err == nil {
+		t.Fatal("expected ApplyFirewall to fail when nft rejects the ruleset")
+	}
+	if !strings.Contains(err.Error(), "syntax error") {
+		t.Errorf("expected nft's stderr in the error, got: %v", err)
+	}
+}
+
 func TestApplyAPRollsBackWhenHostapdFails(t *testing.T) {
 	dir := t.TempDir()
 	m := NewManager(nil, &fakeNM{}, PathsUnder(dir), slogDiscard())
@@ -149,6 +209,18 @@ func readForTest(t *testing.T, path string) string {
 		t.Fatalf("reading %s: %v", path, err)
 	}
 	return string(data)
+}
+
+// stdinOf returns the stdin fed to the last invocation of the named command.
+func stdinOf(t *testing.T, fake *sysops.FakeRunner, name string) string {
+	t.Helper()
+	for i := len(fake.Calls) - 1; i >= 0; i-- {
+		if fake.Calls[i].Name == name {
+			return fake.Calls[i].Stdin
+		}
+	}
+	t.Fatalf("command never ran: %q", name)
+	return ""
 }
 
 func assertRan(t *testing.T, fake *sysops.FakeRunner, cmd string) {

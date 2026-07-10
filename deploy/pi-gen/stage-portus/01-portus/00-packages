@@ -2,6 +2,7 @@ hostapd
 dnsmasq
 network-manager
 iw
+nftables
 iptables
 rfkill
 ca-certificates
