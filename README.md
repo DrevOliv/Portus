@@ -7,67 +7,38 @@ its own HTTP API + UI. Shipped as a flashable Pi image so a fresh Pi is
 
 ## Requirements
 
-- [Go](https://go.dev/dl/) 1.26+
-- [Node.js](https://nodejs.org/) 20+ and npm — only to *build* the web UI; the
-  compiled daemon has no Node dependency at runtime.
-- A Raspberry Pi only for *running* the daemon — you can build and test the
-  whole thing on your Mac/PC (see below).
+- [Go](https://go.dev/dl/) 1.26+ — to build the daemon.
+- [Node.js](https://nodejs.org/) 20+ and npm — to build the web UI (the compiled
+  daemon has no Node dependency at runtime) and to run the frontend mock.
+- A Raspberry Pi to *run* the daemon. The backend only does anything meaningful
+  on a Pi (real NetworkManager, hostapd, rsync, tailscale), so that's where it's
+  tested; the UI is developed on your laptop against a mock (see below).
 
-## Two binaries: dev vs prod
+## How it's tested
 
-There are two entrypoints that share the **exact same server code**. The only
-difference is which command runner gets injected:
+The daemon talks to the OS only through a `sysops.Runner` interface, but its real
+value — configuring Wi-Fi, NAT, drives, backups — only exists on the Pi. So:
 
-| Binary | Command | Use | Runner | Touches the system? |
-|--------|---------|-----|--------|---------------------|
-| **dev**  | `go run ./cmd/dev`             | development & testing on your laptop | fake (canned output) | No |
-| **prod** | `go run ./cmd/portus` | the real daemon on the Raspberry Pi  | real (`nmcli`, `iw`, …) | Yes |
-
-Because the server talks to the OS only through a `sysops.Runner` interface,
-`cmd/dev` swaps in a fake and the whole app runs anywhere; `cmd/portus`
-swaps in the real one and actually configures the Pi. You develop against `dev`,
-then deploy `prod`.
+- **Frontend / UI** is developed against a **mock API** (`web/mock/server.mjs`):
+  a tiny Node server that returns canned, type-correct JSON for every endpoint,
+  with a control panel to force errors and switch app phases. No Pi, no Go. See
+  [`web/README.md`](web/README.md).
+- **Backend / API** is checked with an **endpoint smoke test**
+  (`scripts/pi-smoke-test.sh`) that runs **on the Pi** against the live daemon,
+  hitting the real system. Run it with `make smoke` (copies it over and runs it).
 
 ## Project layout
 
 ```
-cmd/portus/   PROD daemon — runs on the Pi, uses real system commands
-cmd/dev/               DEV server — runs anywhere, fakes system commands
+cmd/portus/            the daemon — runs on the Pi, uses real system commands
 internal/api/          HTTP server: chi router, handlers, JSON responses
 internal/config/       desired-state config document + atomic store
-internal/sysops/       command runner (real Exec + FakeRunner for tests)
+internal/sysops/       command runner (real Exec) behind the Runner interface
 internal/wifi/         Wi-Fi domain logic (scan, connect)
 web/                   single-page UI (React + Vite), embedded into the binary
+web/mock/              zero-dep Node mock API for UI development
+scripts/               pi-smoke-test.sh — on-Pi API endpoint test
 ```
-
-## Running the dev server (no Raspberry Pi needed)
-
-The daemon talks to the system only through a `sysops.Runner` interface. `cmd/dev`
-injects a **fake** runner that returns canned output, so the *entire* server —
-routing, handlers, parsing — runs on your laptop without root, `nmcli`, or any
-hardware.
-
-```bash
-go run ./cmd/dev
-```
-
-This starts the server on `http://localhost:8080`. In another terminal:
-
-```bash
-# health check
-curl -s localhost:8080/api/health
-
-# scan for Wi-Fi networks (fake list)
-curl -s localhost:8080/api/wifi/scan | jq
-
-# connect to a network
-curl -s -X POST localhost:8080/api/wifi/connect \
-     -d '{"ssid":"HomeNet","password":"secret","iface":"wlan0"}'
-```
-
-Press `Ctrl-C` to stop it.
-
-To simulate new commands, add a case to `devRunner.Run` in `cmd/dev/main.go`.
 
 ## Web UI
 
@@ -82,11 +53,11 @@ make ui        # build the SPA into web/dist (this is what the binary embeds)
 make build     # builds the UI first, then the arm64 Pi binary
 ```
 
-For live-reload frontend development, run the dev API and the Vite dev server
-together — Vite proxies `/api` to the daemon:
+For live-reload frontend development, run the mock API and the Vite dev server
+together — Vite proxies `/api` to the mock:
 
 ```bash
-make run-dev   # terminal 1: API on :8080
+make mock      # terminal 1: mock API on :8080 (control panel at /__mock)
 make ui-dev    # terminal 2: UI with hot reload on :5173
 ```
 
@@ -94,23 +65,32 @@ Full details (scripts, structure, how the embed works) are in
 [`web/README.md`](web/README.md). Note: until you run `make ui` at least once,
 the daemon serves a "web UI not built" hint at `/` — the API still works.
 
-## Running the real (prod) daemon
+## Running the daemon
 
-On the Pi (or any Linux host with the system tools installed), the production
-binary uses the real command runner and actually mutates system state:
+On the Pi (or any Linux host with the system tools installed), the daemon uses
+the real command runner and actually mutates system state:
 
 ```bash
 go run ./cmd/portus
 ```
 
-## Tests
+Normally you don't run it by hand — `make deploy` builds the arm64 binary,
+copies it to the Pi, and restarts the `portus` service.
+
+## Testing the API on the Pi
+
+Once the daemon is running on the Pi, smoke-test every endpoint against the live
+system:
 
 ```bash
-go test ./...
+make smoke                      # copies scripts/pi-smoke-test.sh to the Pi and runs it (PI=user@host)
+# or, on the Pi itself:
+./pi-smoke-test.sh              # prompts for the admin password
 ```
 
-Tests use the `FakeRunner`, so they need no hardware. Parser tests
-(e.g. Wi-Fi scan output) run against captured sample output.
+It asserts the status code of every read endpoint plus the safe writes, and
+skips destructive ones (shutdown, AP stop, real backups) — those are listed at
+the end as manual checks.
 
 ## First-boot setup
 
@@ -121,7 +101,8 @@ the wireless interfaces, pre-fills default role assignments, and — once
 submitted — stores the admin password, AP settings, and interface roles, then
 flips `setup_complete` true.
 
-In dev, delete the config file printed at startup to return to the wizard.
+When developing the UI, toggle **Setup complete** off in the mock control panel
+(http://localhost:8080/__mock) to return to the wizard.
 
 ## API endpoints
 

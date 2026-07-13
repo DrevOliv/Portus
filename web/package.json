@@ -6,6 +6,7 @@
   "description": "Single-page UI for Portus, embedded into the Go binary.",
   "scripts": {
     "dev": "vite",
+    "mock": "node mock/server.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit"

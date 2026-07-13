@@ -7,7 +7,7 @@ VERSION := $(shell cat VERSION 2>/dev/null || echo dev)
 LDFLAGS := -ldflags "-X main.version=$(VERSION)"
 
 .DEFAULT_GOAL := help
-.PHONY: help ui ui-dev build test vet run-dev deploy image checksums logs clean
+.PHONY: help ui ui-dev build vet mock smoke deploy image checksums logs clean
 
 ## help: show this help
 help:
@@ -28,17 +28,18 @@ ui-dev:
 build: ui
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $(LDFLAGS) -o $(BINARY) ./cmd/portus
 
-## test: run all unit tests
-test:
-	go test ./...
-
 ## vet: static checks
 vet:
 	go vet ./...
 
-## run-dev: run the dev server locally with fakes
-run-dev:
-	go run ./cmd/dev
+## mock: run the frontend mock API (canned responses + error toggles) on :8080
+mock:
+	cd web && npm run mock
+
+## smoke: copy the endpoint test to the Pi and run it there against localhost (PI=user@host)
+smoke:
+	scp scripts/pi-smoke-test.sh $(PI):/tmp/pi-smoke-test.sh
+	ssh -t $(PI) 'bash /tmp/pi-smoke-test.sh'
 
 ## deploy: build, copy the binary to the Pi, and restart the service (PI=user@host)
 deploy: build

@@ -29,24 +29,50 @@ npm run build  # type-checks (tsc -b) then bundles into web/dist
 
 ## Developing with live reload
 
-Run the Go dev daemon and the Vite dev server side by side. Vite serves the UI
-on `:5173` with hot-module reload and **proxies `/api` to the daemon on `:8080`**
-(configured in `vite.config.ts`), so the SPA talks to the real API without CORS:
+The real backend only does anything meaningful on a Pi (NetworkManager, hostapd,
+rsync, tailscale), so for UI work we run a **mock API** instead — a small
+zero-dependency Node server (`mock/server.mjs`) that answers every `/api/*` route
+the SPA calls with canned, type-correct JSON.
+
+Run the mock and the Vite dev server side by side. Vite serves the UI on `:5173`
+with hot-module reload and **proxies `/api` to the mock on `:8080`** (configured
+in `vite.config.ts`), so the SPA talks to the API without CORS:
 
 ```bash
-# terminal 1 — the API (fake system backend, no Pi needed)
-make run-dev            # go run ./cmd/dev, listens on :8080
+# terminal 1 — the mock API (no Pi, no Go needed)
+make mock               # cd web && npm run mock, listens on :8080
 
 # terminal 2 — the UI with hot reload
 make ui-dev             # cd web && npm run dev, open http://localhost:5173
 ```
 
-Edit anything under `web/src/` and the browser updates instantly. To re-run the
-first-boot wizard, delete the dev config file printed when `cmd/dev` starts.
+Edit anything under `web/src/` and the browser updates instantly.
 
-> Serving the UI from `:8080` (embedded) vs `:5173` (Vite): use `:5173` while
-> developing for hot reload; run `make ui` and hit `:8080` to test the exact
-> bundle that ships in the binary.
+### Toggling errors and app phases
+
+Open the mock's control panel at **http://localhost:8080/__mock**. From there you
+can, live (no restart):
+
+- Force any subsystem (wifi, tailscale, sync, updates, …) to return
+  `500 {"error": …}` instead of data, to test error states.
+- Flip **Authenticated** off (endpoints 401 → the app shows Login) or **Setup
+  complete** off (the app shows the first-boot wizard).
+
+A few errors are payload-driven with no toggle needed: log in with password
+`wrong`, wifi-connect with password `wrong`, or sync-test with host `bad`.
+
+> The mock's responses mirror `src/lib/types.ts`. If you change an API shape in
+> the Go backend, update the types **and** the canned data in `mock/server.mjs`.
+
+## Testing the real API
+
+The mock proves the UI renders every response; it does **not** prove the Go
+daemon behaves. For that, run the endpoint smoke test against a real daemon on
+the Pi:
+
+```bash
+make smoke              # copies scripts/pi-smoke-test.sh to the Pi and runs it (PI=user@host)
+```
 
 ## Other scripts
 
