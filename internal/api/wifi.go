@@ -36,7 +36,13 @@ func (s *Server) upstreamIface() string {
 // GET /api/wifi/scan
 func (s *Server) handleWifiScan() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// The configured upstream iface owns scans after setup. During the setup
+		// wizard there's no config yet, so allow an explicit ?iface= override
+		// (the wizard passes the interface it's assigning the upstream role).
 		iface := s.upstreamIface()
+		if q := r.URL.Query().Get("iface"); q != "" {
+			iface = q
+		}
 		if iface == "" {
 			respondError(w, http.StatusBadRequest, "no upstream wifi interface configured")
 			return
@@ -79,6 +85,11 @@ func withoutSSID(networks []wifi.Network, ssid string) []wifi.Network {
 type connectRequest struct {
 	SSID     string `json:"ssid"`
 	Password string `json:"password"`
+
+	// Iface overrides which interface joins the network. Empty means "use the
+	// configured upstream" (the normal post-setup case); the setup wizard sets
+	// it because no upstream is configured yet.
+	Iface string `json:"iface"`
 
 	// Enterprise (WPA-Enterprise / 802.1X) fields — ignored unless identity is set.
 	Identity          string `json:"identity"`
@@ -157,6 +168,9 @@ func (s *Server) handleWifiConnect() http.HandlerFunc {
 			return
 		}
 		iface := s.upstreamIface()
+		if req.Iface != "" {
+			iface = req.Iface
+		}
 		if iface == "" {
 			respondError(w, http.StatusBadRequest, "no upstream wifi interface configured")
 			return

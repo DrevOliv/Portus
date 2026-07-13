@@ -38,6 +38,7 @@ go.work.sum
 # Keep the directory (and its .gitkeep) so `go:embed all:dist` always compiles.
 /web/dist/*
 !/web/dist/.gitkeep
+.vite
 
 # frontend deps
 /web/node_modules/

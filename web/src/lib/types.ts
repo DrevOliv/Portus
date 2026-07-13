@@ -18,6 +18,7 @@ export interface WifiNetwork {
 // details) are set.
 export interface WifiConnectRequest {
   ssid: string;
+  iface?: string; // override the interface to join on (setup wizard); omit post-setup
   password?: string;
   identity?: string;
   anonymous_identity?: string;
@@ -42,6 +43,7 @@ export interface SavedConnection {
 export interface SetupDefaults {
   ap_iface: string;
   upstream_iface: string;
+  country: string; // best-effort regulatory country detected on first boot ("" if unknown)
 }
 
 export interface SetupStatus {

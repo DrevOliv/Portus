@@ -11,12 +11,16 @@ interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   hint?: string;
   error?: string | null;
   right?: ReactNode;
+  // When set, drives the border colour via inline style (any CSS color). Inline
+  // styles beat the focus/hairline classes, so this wins in every state — used
+  // for the live validity animation (red → green → blue) on the AP password.
+  borderColor?: string;
 }
 
 // A labelled text input with hint + animated error line. Used everywhere so
 // forms stay visually consistent.
 export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
-  { label, hint, error, right, className, id, ...rest },
+  { label, hint, error, right, className, id, borderColor, style, ...rest },
   ref,
 ) {
   const autoId = useId();
@@ -32,7 +36,8 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
         <input
           id={inputId}
           ref={ref}
-          className={cn(inputBase, right ? "pr-12" : "", error && "border-bad focus:border-bad", className)}
+          className={cn(inputBase, right ? "pr-12" : "", error && !borderColor && "border-bad focus:border-bad", className)}
+          style={borderColor ? { ...style, borderColor } : style}
           {...rest}
         />
         {right && <div className="absolute inset-y-0 right-1.5 flex items-center">{right}</div>}

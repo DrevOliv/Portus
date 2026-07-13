@@ -18,8 +18,14 @@ const (
 
 // renderHostapd builds hostapd.conf from the desired-state config. Pure function
 // (config in, text out) so it can be unit-tested against golden output.
+//
+// An empty ApPassword renders an *open* (unencrypted) network: the WPA block is
+// omitted entirely, leaving just Open System auth. That's used for the first-boot
+// setup hotspot so a phone can join in one tap — the way consumer routers present
+// their initial configuration network. A configured AP always has a passphrase
+// (the API enforces a WPA2-minimum length), so it never takes the open path.
 func renderHostapd(w config.Wifi) string {
-	return fmt.Sprintf(`# Managed by portus — do not edit by hand.
+	conf := fmt.Sprintf(`# Managed by portus — do not edit by hand.
 interface=%s
 driver=nl80211
 ctrl_interface=/var/run/hostapd
@@ -32,11 +38,16 @@ ieee80211d=1
 ieee80211n=1
 wmm_enabled=1
 auth_algs=1
-wpa=2
+`, w.ApIface, w.ApSSID, w.Country)
+
+	if w.ApPassword == "" {
+		return conf
+	}
+	return conf + fmt.Sprintf(`wpa=2
 wpa_key_mgmt=WPA-PSK
 rsn_pairwise=CCMP
 wpa_passphrase=%s
-`, w.ApIface, w.ApSSID, w.Country, w.ApPassword)
+`, w.ApPassword)
 }
 
 // renderDnsmasq builds the dnsmasq drop-in that serves DHCP on the AP subnet.

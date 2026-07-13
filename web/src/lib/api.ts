@@ -93,7 +93,11 @@ export const api = {
   wifi: {
     interfaces: () => get<WifiInterface[]>("/api/wifi/interfaces"),
     status: () => get<WifiLinkStatus>("/api/wifi/status"),
-    scan: () => get<WifiNetwork[]>("/api/wifi/scan"),
+    // iface overrides which interface to scan on (used by the setup wizard,
+    // where no upstream is configured yet); omitted, the daemon uses the
+    // configured upstream interface.
+    scan: (iface?: string) =>
+      get<WifiNetwork[]>(iface ? `/api/wifi/scan?iface=${encodeURIComponent(iface)}` : "/api/wifi/scan"),
     connect: (body: WifiConnectRequest) =>
       post<{ ssid: string; status: string }>("/api/wifi/connect", body),
     connections: () => get<SavedConnection[]>("/api/wifi/connections"),

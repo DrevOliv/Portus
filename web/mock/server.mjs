@@ -259,7 +259,7 @@ const routes = [
   ["GET", /^\/api\/setup\/status$/, "setup", () => ({
     setup_complete: state.setupComplete,
     interfaces: wifiInterfaces,
-    defaults: { ap_iface: "wlan0", upstream_iface: "wlan1" },
+    defaults: { ap_iface: "wlan0", upstream_iface: "wlan1", country: "SE" },
   })],
   ["POST", /^\/api\/setup\/$/, "setup", () => { state.setupComplete = true; state.authenticated = true; return { setup_complete: true }; }],
 
@@ -349,6 +349,9 @@ function isPublic(method, path) {
   if (path.startsWith("/api/setup")) return true;
   if (path === "/api/wifi/interfaces") return true;
   if (path.startsWith("/api/auth/")) return true;
+  // During the setup phase the wizard's Internet step scans + joins networks
+  // before any session exists (mirrors the Go gate's allowedDuringSetup).
+  if (!state.setupComplete && (path === "/api/wifi/scan" || path === "/api/wifi/connect")) return true;
   return false;
 }
 

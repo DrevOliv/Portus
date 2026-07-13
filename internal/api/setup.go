@@ -46,6 +46,10 @@ func allowedDuringSetup(path string) bool {
 		return true
 	case path == "/api/wifi/interfaces": // wizard needs the interface list
 		return true
+	case path == "/api/wifi/scan": // wizard's Internet step lists nearby networks
+		return true
+	case path == "/api/wifi/connect": // ...and can join one as the uplink
+		return true
 	case strings.HasPrefix(path, "/api/setup"):
 		return true
 	default:
@@ -75,6 +79,11 @@ type setupStatusResponse struct {
 type setupDefaults struct {
 	ApIface       string `json:"ap_iface"`
 	UpstreamIface string `json:"upstream_iface"`
+	// Country is the best-effort regulatory country to pre-fill the wizard's
+	// Advanced section, "" if unknown. Today it echoes any country already in
+	// config; neighbour-based detection lands with the first-boot temporary
+	// hotspot bring-up. The region the user picks is the real source of truth.
+	Country string `json:"country"`
 }
 
 // handleSetupStatus: GET /api/setup/status
@@ -84,6 +93,9 @@ func (s *Server) handleSetupStatus() http.HandlerFunc {
 		defer cancel()
 
 		resp := setupStatusResponse{SetupComplete: s.cfg.Get().SetupComplete}
+		// Pre-fill the country from whatever's already in config (e.g. the temp
+		// hotspot's detected regulatory domain on first boot); "" otherwise.
+		country := s.cfg.Get().Wifi.Country
 
 		// Interface detection can fail (e.g. no iw); that shouldn't break the
 		// status call, so log and return an empty list.
@@ -92,7 +104,7 @@ func (s *Server) handleSetupStatus() http.HandlerFunc {
 		} else {
 			ap, upstream := wifi.PickRoles(ifaces)
 			resp.Interfaces = ifaces
-			resp.Defaults = setupDefaults{ApIface: ap, UpstreamIface: upstream}
+			resp.Defaults = setupDefaults{ApIface: ap, UpstreamIface: upstream, Country: country}
 		}
 
 		respondJSON(w, http.StatusOK, resp)

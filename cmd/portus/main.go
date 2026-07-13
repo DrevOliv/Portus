@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -122,13 +123,120 @@ func run() error {
 	if err := wifiBackend.EnsureWirelessEnabled(reconcileCtx); err != nil {
 		log.Error("enabling wifi failed", "err", err) // non-fatal
 	}
+	// A configured device restores its saved AP; an unconfigured one broadcasts a
+	// temporary hotspot so the user can reach the wizard. The two are mutually
+	// exclusive on SetupComplete and each self-guards, so both are safe to call.
 	if err := ap.Reconcile(reconcileCtx, store.Get()); err != nil {
 		log.Error("boot reconcile failed", "err", err) // non-fatal: still serve the UI
+	}
+	if err := startSetupHotspot(reconcileCtx, ap, wifiBackend, sysops.Exec{}, store, log); err != nil {
+		log.Error("starting first-boot setup hotspot failed", "err", err) // non-fatal
 	}
 	cancel()
 
 	// --- serve until a shutdown signal ---
 	return api.Serve(ctx, log, ":8080", srv)
+}
+
+// First-boot setup hotspot -------------------------------------------------------
+
+const (
+	// setupSSID is the temporary first-boot hotspot's name. Before the device is
+	// configured there is no network to reach the wizard on, so the daemon
+	// broadcasts this as an *open* network (no password); a phone joins it in one
+	// tap and browses to the UI at 192.168.4.1:8080 to run setup — the way
+	// consumer routers present their initial config network. It's replaced by the
+	// user's own (password-protected) hotspot the moment setup completes.
+	setupSSID = "Portus-Setup"
+
+	// fallbackCountry is only used to satisfy hostapd's ieee80211d when the real
+	// regulatory domain is unknown. Channel 6 (2.4 GHz) is legal in every domain,
+	// so this is safe as a temporary broadcast setting; the user picks their real
+	// country in the wizard.
+	fallbackCountry = "US"
+)
+
+// startSetupHotspot brings up the temporary first-boot access point so the user
+// can connect and reach the setup wizard, and records the interface + regulatory
+// country it chose so the wizard can pre-fill its Advanced section. It is a no-op
+// once setup is complete — the configured AP is handled by ap.Reconcile — so it's
+// safe to call unconditionally at boot.
+func startSetupHotspot(ctx context.Context, ap *apnet.Manager, nm wifi.Backend, run sysops.Runner, store *config.Store, log *slog.Logger) error {
+	if store.Get().SetupComplete {
+		return nil
+	}
+
+	// Pick the interface to broadcast on: the first AP-capable radio (PickRoles
+	// prefers wlan0, the Pi's built-in). Without one there's nothing to run on.
+	ifaces, err := nm.Interfaces(ctx)
+	if err != nil {
+		return fmt.Errorf("listing interfaces for setup hotspot: %w", err)
+	}
+	apIface, _ := wifi.PickRoles(ifaces)
+	if apIface == "" {
+		log.Warn("no AP-capable interface; cannot start setup hotspot — reach the wizard over ethernet instead")
+		return nil
+	}
+
+	// Best-effort regulatory country from the kernel's current domain. Used to
+	// pre-fill the wizard and to keep hostapd's ieee80211d happy.
+	country := detectCountry(ctx, run)
+
+	// Record what we chose so GET /api/setup/status pre-fills the wizard, and so
+	// the upstream scan hides our own AP (handleWifiScan filters Wifi.ApSSID).
+	// Only a real detected country is persisted (not the "world"/unknown
+	// fallback), and SetupComplete is never flipped — still unconfigured.
+	if _, err := store.Update(func(c *config.Config) {
+		c.Wifi.ApIface = apIface
+		c.Wifi.ApSSID = setupSSID
+		if isRealCountry(country) {
+			c.Wifi.Country = country
+		}
+	}); err != nil {
+		log.Warn("persisting setup-hotspot defaults failed (continuing)", "err", err)
+	}
+
+	regCountry := country
+	if !isRealCountry(regCountry) {
+		regCountry = fallbackCountry
+	}
+
+	log.Info("bringing up first-boot setup hotspot (open)", "iface", apIface, "ssid", setupSSID, "country", regCountry)
+	return ap.ApplyAP(ctx, config.Wifi{
+		ApIface:    apIface,
+		ApSSID:     setupSSID,
+		ApPassword: "", // open network — no passphrase for first-boot setup
+		Country:    regCountry,
+	})
+}
+
+// detectCountry reads the kernel's current wireless regulatory domain via
+// `iw reg get`. On a fresh Pi this is often "00" (world / unset), which we treat
+// as unknown. Best-effort: any error or missing tool yields "".
+func detectCountry(ctx context.Context, run sysops.Runner) string {
+	res := run.Run(ctx, "iw", "reg", "get")
+	if !res.Success {
+		return ""
+	}
+	// Lines look like "country DE: DFS-ETSI" or "country 00: DFS-UNSET".
+	for line := range strings.SplitSeq(res.Stdout, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "country ") {
+			continue
+		}
+		code := strings.TrimSpace(strings.TrimPrefix(line, "country "))
+		if i := strings.IndexByte(code, ':'); i >= 0 {
+			code = code[:i]
+		}
+		return strings.ToUpper(strings.TrimSpace(code))
+	}
+	return ""
+}
+
+// isRealCountry reports whether code is a usable 2-letter regulatory domain —
+// not empty and not the "00" world/unset domain.
+func isRealCountry(code string) bool {
+	return len(code) == 2 && code != "00"
 }
 
 // rsyncSettings adapts the persistent config into the jobs package's Settings,
