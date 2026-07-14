@@ -4,6 +4,7 @@ import { Button } from "../components/ui/Button";
 import { Field, PasswordField } from "../components/ui/Field";
 import { StatusPill } from "../components/ui/Status";
 import { Spinner } from "../components/ui/Spinner";
+import { Toggle } from "../components/ui/Toggle";
 import { IconBroadcast } from "../components/ui/icons";
 import { useToast } from "../components/ui/Toast";
 import { api } from "../lib/api";
@@ -18,9 +19,51 @@ export function AccessPoint() {
     <Page>
       <PageHeader title="Access point" subtitle="The Wi-Fi network your devices connect to." />
       <AccessPointCard />
+      <AdblockCard />
       <InterfaceRolesCard />
       <ConnectedDevicesCard />
     </Page>
+  );
+}
+
+// AdblockCard toggles DNS-level ad/tracker/malware blocking for every device on
+// the hotspot. Enabling downloads a curated blocklist and reloads dnsmasq, so
+// the request can take a few seconds — the Toggle shows a spinner meanwhile and
+// only flips once the server confirms the new state.
+function AdblockCard() {
+  const toast = useToast();
+  const { data, refresh } = usePolling(api.wifi.adblock, 0);
+  const [busy, setBusy] = useState(false);
+  const enabled = data?.enabled ?? false;
+
+  async function toggle(next: boolean) {
+    setBusy(true);
+    try {
+      await api.wifi.setAdblock(next);
+      toast.success(next ? "Ad blocking turned on" : "Ad blocking turned off");
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not change ad blocking");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader title="Ad & tracker blocking" subtitle="Filter ads, trackers, and malware for every connected device." />
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-sm text-muted">
+          Blocks known ad, tracking, telemetry, and malware domains at the DNS level using HaGeZi&apos;s curated
+          blocklist — no setup needed on the devices themselves. The list refreshes automatically with updates.
+        </p>
+        {!data ? (
+          <Spinner className="size-5" />
+        ) : (
+          <Toggle checked={enabled} onChange={toggle} loading={busy} label="Ad blocking" />
+        )}
+      </div>
+    </Card>
   );
 }
 

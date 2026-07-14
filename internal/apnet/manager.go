@@ -49,9 +49,9 @@ func NewManager(run sysops.Runner, nm NMController, paths Paths, log *slog.Logge
 //  1. mark the AP interface unmanaged so NetworkManager stops fighting hostapd
 //  2. give the interface a static IP (NM no longer does)
 //  3. render + (re)start hostapd, rolling back the config if it won't come up
-//  4. render + (re)start dnsmasq to serve DHCP
+//  4. render + (re)start dnsmasq to serve DHCP (and DNS adblocking if enabled)
 //  5. install the NAT ruleset so those clients can reach the internet
-func (m *Manager) ApplyAP(ctx context.Context, w config.Wifi) error {
+func (m *Manager) ApplyAP(ctx context.Context, w config.Wifi, adblock bool) error {
 	if w.ApIface == "" {
 		return errors.New("no AP interface configured")
 	}
@@ -84,12 +84,9 @@ func (m *Manager) ApplyAP(ctx context.Context, w config.Wifi) error {
 		return fmt.Errorf("hostapd did not come up: %w", err)
 	}
 
-	// 4. dnsmasq for DHCP.
-	if err := writeFile(m.paths.DnsmasqConf, renderDnsmasq(w.ApIface)); err != nil {
-		return fmt.Errorf("writing dnsmasq config: %w", err)
-	}
-	if err := m.restartAndVerify(ctx, "dnsmasq"); err != nil {
-		return fmt.Errorf("dnsmasq did not come up: %w", err)
+	// 4. dnsmasq for DHCP (and DNS adblocking, when enabled and the list is on disk).
+	if err := m.applyDnsmasq(ctx, w.ApIface, adblock); err != nil {
+		return err
 	}
 
 	// 5. NAT, so the clients dnsmasq just addressed can actually get out.
@@ -128,7 +125,7 @@ func (m *Manager) Reconcile(ctx context.Context, cfg config.Config) error {
 		m.log.Info("setup not complete; skipping AP reconcile")
 		return nil
 	}
-	return m.ApplyAP(ctx, cfg.Wifi)
+	return m.ApplyAP(ctx, cfg.Wifi, cfg.Adblock.Enabled)
 }
 
 // ReleaseAP undoes ApplyAP's interface changes for iface, for when an interface

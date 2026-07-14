@@ -63,7 +63,7 @@ func (s *Server) handleSetAPConfig() http.HandlerFunc {
 
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		if err := s.ap.ApplyAP(ctx, newCfg.Wifi); err != nil {
+		if err := s.ap.ApplyAP(ctx, newCfg.Wifi, newCfg.Adblock.Enabled); err != nil {
 			respondError(w, http.StatusBadGateway, err.Error())
 			return
 		}
@@ -72,6 +72,52 @@ func (s *Server) handleSetAPConfig() http.HandlerFunc {
 			Password: newCfg.Wifi.ApPassword,
 			Country:  newCfg.Wifi.Country,
 		})
+	}
+}
+
+// adblockConfig is the DNS adblocking state exposed to the admin: a simple
+// on/off. The blocklist itself (which list, how many domains) is an internal
+// detail the UI doesn't need to configure.
+type adblockConfig struct {
+	Enabled bool `json:"enabled"`
+}
+
+// handleAdblockConfig: GET /api/wifi/ap/adblock — whether DNS adblocking is on.
+func (s *Server) handleAdblockConfig() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		respondJSON(w, http.StatusOK, adblockConfig{Enabled: s.cfg.Get().Adblock.Enabled})
+	}
+}
+
+// handleSetAdblock: PUT /api/wifi/ap/adblock — turn DNS adblocking on or off.
+//
+// Applies before persisting (the reverse of the other AP handlers): enabling
+// downloads a multi-MB list and restarts dnsmasq, which can genuinely fail, so
+// we only record the new state once dnsmasq is actually serving it. That keeps
+// the toggle honest — a failed download leaves the setting off rather than
+// showing "on" with nothing being blocked.
+func (s *Server) handleSetAdblock() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req adblockConfig
+		if err := decodeJSON(r, &req); err != nil {
+			respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+
+		// Generous timeout: the first enable downloads the blocklist, which can be
+		// slow on a constrained uplink.
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+		defer cancel()
+
+		if err := s.ap.SetAdblock(ctx, s.cfg.Get().Wifi.ApIface, req.Enabled); err != nil {
+			respondError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if _, err := s.cfg.Update(func(c *config.Config) { c.Adblock.Enabled = req.Enabled }); err != nil {
+			respondError(w, http.StatusInternalServerError, "saving configuration failed")
+			return
+		}
+		respondJSON(w, http.StatusOK, adblockConfig{Enabled: req.Enabled})
 	}
 }
 
@@ -122,7 +168,7 @@ func (s *Server) handleWifiSetRoles() http.HandlerFunc {
 			}
 		}
 
-		if err := s.ap.ApplyAP(ctx, newCfg.Wifi); err != nil {
+		if err := s.ap.ApplyAP(ctx, newCfg.Wifi, newCfg.Adblock.Enabled); err != nil {
 			respondError(w, http.StatusBadGateway, err.Error())
 			return
 		}
@@ -140,7 +186,8 @@ func (s *Server) handleAPStart() http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 
-		if err := s.ap.ApplyAP(ctx, s.cfg.Get().Wifi); err != nil {
+		cfg := s.cfg.Get()
+		if err := s.ap.ApplyAP(ctx, cfg.Wifi, cfg.Adblock.Enabled); err != nil {
 			respondError(w, http.StatusBadGateway, err.Error())
 			return
 		}

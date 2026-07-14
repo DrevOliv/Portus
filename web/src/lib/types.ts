@@ -103,6 +103,11 @@ export interface WifiLinkStatus {
   ipv4: string;
 }
 
+// DNS ad/tracker blocking for the whole hotspot — a simple on/off.
+export interface AdblockConfig {
+  enabled: boolean;
+}
+
 export interface HotspotStatus {
   running: boolean;
   ssid: string;

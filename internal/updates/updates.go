@@ -52,6 +52,12 @@ type Service struct {
 	version     string // the running app version (baked in via -ldflags)
 	manifestURL string // where to check for app releases; "" disables app updates
 
+	// refreshBlocklist keeps the DNS adblock list current as part of the update
+	// cycle. It's a closure (wired in main) that no-ops when adblock is disabled
+	// or the list is still fresh, so the background loop can call it blindly. nil
+	// disables blocklist refreshing.
+	refreshBlocklist func(context.Context) error
+
 	mu     sync.Mutex
 	system SystemState
 	app    AppState
@@ -75,13 +81,16 @@ type Availability struct {
 }
 
 // New builds a Service. version is the running binary's version; manifestURL is
-// the app-release manifest to check (empty disables the app self-updater).
-func New(run sysops.Runner, log *slog.Logger, version, manifestURL string) *Service {
+// the app-release manifest to check (empty disables the app self-updater);
+// refreshBlocklist keeps the DNS adblock list current on the update cadence
+// (nil disables it).
+func New(run sysops.Runner, log *slog.Logger, version, manifestURL string, refreshBlocklist func(context.Context) error) *Service {
 	return &Service{
-		run:         run,
-		log:         log,
-		version:     version,
-		manifestURL: manifestURL,
+		run:              run,
+		log:              log,
+		version:          version,
+		manifestURL:      manifestURL,
+		refreshBlocklist: refreshBlocklist,
 		// Seed the cache so the running version is always reported, even before
 		// any check and even when app updates aren't configured.
 		cachedApp: AppInfo{Configured: manifestURL != "", Current: version},
@@ -179,6 +188,15 @@ func (s *Service) backgroundCheck(ctx context.Context, first bool) {
 	if systemDue {
 		if _, err := s.SystemCheck(cctx); err != nil {
 			s.log.Debug("background system-update check failed", "err", err)
+		}
+	}
+
+	// Keeping the adblock list current is part of the update cycle. The closure
+	// decides whether anything is due (adblock enabled + list stale), so calling
+	// it every cycle is cheap.
+	if s.refreshBlocklist != nil {
+		if err := s.refreshBlocklist(cctx); err != nil {
+			s.log.Debug("background blocklist refresh failed", "err", err)
 		}
 	}
 }

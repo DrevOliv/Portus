@@ -40,8 +40,8 @@ func (s *Server) routes() {
 		r.Route("/updates", func(r chi.Router) {
 			r.Get("/", s.handleUpdatesAvailability())
 
-			r.Get("/app", s.handleAppUpdateCheck())        // live check
-			r.Post("/app", s.handleAppUpdate())            // download+install+restart
+			r.Get("/app", s.handleAppUpdateCheck()) // live check
+			r.Post("/app", s.handleAppUpdate())     // download+install+restart
 			r.Get("/app/status", s.handleAppUpdateStatus())
 
 			r.Post("/system/check", s.handleSystemUpdateCheck()) // live apt check
@@ -69,13 +69,15 @@ func (s *Server) routes() {
 			r.Post("/connect", s.handleWifiConnect())
 			r.Post("/disconnect", s.handleWifiDisconnect())
 
-			r.Get("/connections", s.handleWifiConnections())                          // remembered profiles
-			r.Delete("/connections/{uuid}", s.handleWifiForget())                     // forget one
-			r.Post("/connections/{uuid}/autoconnect", s.handleWifiSetAutoconnect())   // toggle auto-join
+			r.Get("/connections", s.handleWifiConnections())                        // remembered profiles
+			r.Delete("/connections/{uuid}", s.handleWifiForget())                   // forget one
+			r.Post("/connections/{uuid}/autoconnect", s.handleWifiSetAutoconnect()) // toggle auto-join
 
 			r.Route("/ap", func(r chi.Router) {
-				r.Get("/config", s.handleAPConfig())    // AP name/password/country
-				r.Put("/config", s.handleSetAPConfig()) // change + re-apply
+				r.Get("/config", s.handleAPConfig())       // AP name/password/country
+				r.Put("/config", s.handleSetAPConfig())    // change + re-apply
+				r.Get("/adblock", s.handleAdblockConfig()) // DNS adblocking state
+				r.Put("/adblock", s.handleSetAdblock())    // toggle DNS adblocking
 				r.Post("/start", s.handleAPStart())
 				r.Post("/stop", s.handleAPStop())
 			})

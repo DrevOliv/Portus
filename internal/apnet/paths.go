@@ -14,6 +14,7 @@ type Paths struct {
 	DnsmasqConf   string // dnsmasq drop-in for the AP's DHCP range
 	NMUnmanaged   string // NetworkManager drop-in marking the AP iface unmanaged
 	DnsmasqLeases string // dnsmasq's DHCP lease database (read to list AP clients)
+	Blocklist     string // downloaded DNS adblock list dnsmasq loads via conf-file
 }
 
 // DefaultPaths returns the real on-Pi locations.
@@ -22,7 +23,8 @@ func DefaultPaths() Paths {
 		HostapdConf:   "/etc/hostapd/hostapd.conf",
 		DnsmasqConf:   "/etc/dnsmasq.d/portus.conf",
 		NMUnmanaged:   "/etc/NetworkManager/conf.d/unmanaged.conf",
-		DnsmasqLeases: "/var/lib/misc/dnsmasq.leases", // dnsmasq's default lease file
+		DnsmasqLeases: "/var/lib/misc/dnsmasq.leases",  // dnsmasq's default lease file
+		Blocklist:     "/var/lib/portus/blocklist.txt", // data, not config — kept out of /etc
 	}
 }
 
@@ -33,5 +35,6 @@ func PathsUnder(dir string) Paths {
 		DnsmasqConf:   filepath.Join(dir, "dnsmasq.d/portus.conf"),
 		NMUnmanaged:   filepath.Join(dir, "NetworkManager/conf.d/unmanaged.conf"),
 		DnsmasqLeases: filepath.Join(dir, "dnsmasq.leases"),
+		Blocklist:     filepath.Join(dir, "blocklist.txt"),
 	}
 }

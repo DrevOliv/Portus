@@ -3,6 +3,7 @@
 // ApiError carrying the server's {"error": "..."} message so the UI can show it.
 
 import type {
+  AdblockConfig,
   ApConfig,
   AppUpdateInfo,
   AppUpdateState,
@@ -114,6 +115,8 @@ export const api = {
     apStop: () => post<{ status: string }>("/api/wifi/ap/stop"),
     apConfig: () => get<ApConfig>("/api/wifi/ap/config"),
     setApConfig: (c: ApConfig) => put<ApConfig>("/api/wifi/ap/config", c),
+    adblock: () => get<AdblockConfig>("/api/wifi/ap/adblock"),
+    setAdblock: (enabled: boolean) => put<AdblockConfig>("/api/wifi/ap/adblock", { enabled }),
   },
 
   hotspot: {

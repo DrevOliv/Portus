@@ -51,14 +51,24 @@ wpa_passphrase=%s
 }
 
 // renderDnsmasq builds the dnsmasq drop-in that serves DHCP on the AP subnet.
-func renderDnsmasq(apIface string) string {
-	return fmt.Sprintf(`# Managed by portus — do not edit by hand.
+//
+// A non-empty blocklistPath turns on DNS adblocking: dnsmasq loads that file via
+// conf-file. The file is HaGeZi's list in native dnsmasq format (lines of
+// `local=/domain/`, which answer NXDOMAIN), so no translation is needed here —
+// every AP client already resolves through dnsmasq (dhcp-option 6 above points
+// them at the gateway), so the filtering applies to the whole hotspot at once.
+func renderDnsmasq(apIface, blocklistPath string) string {
+	conf := fmt.Sprintf(`# Managed by portus — do not edit by hand.
 interface=%s
 bind-interfaces
 dhcp-range=%s,%s,%s,24h
 dhcp-option=3,%s
 dhcp-option=6,%s
 `, apIface, apDHCPStart, apDHCPEnd, apNetmask, apGateway, apGateway)
+	if blocklistPath != "" {
+		conf += fmt.Sprintf("conf-file=%s\n", blocklistPath)
+	}
+	return conf
 }
 
 // renderNftables builds the nftables ruleset that masquerades AP-client traffic

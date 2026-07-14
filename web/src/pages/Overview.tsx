@@ -7,7 +7,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { StatusDot, StatusPill } from "../components/ui/Status";
 import type { Tone } from "../components/ui/Status";
 import { WifiJoinList } from "../components/WifiJoinList";
-import { IconBroadcast, IconGlobe, IconRefresh, IconShield, IconWifi } from "../components/ui/icons";
+import { IconBroadcast, IconGlobe, IconRefresh, IconShield, IconShieldBlock, IconWifi } from "../components/ui/icons";
 import { useToast } from "../components/ui/Toast";
 import { useUpdates } from "../components/UpdatesProvider";
 import { rise } from "../lib/motion";
@@ -29,6 +29,7 @@ export function Overview() {
       <div className="grid gap-5 sm:grid-cols-2">
         <TailscalePanel />
         <HotspotPanel />
+        <AdblockPanel />
       </div>
     </Page>
   );
@@ -323,6 +324,49 @@ function HotspotPanel() {
             {hs ? (hs.running ? "Broadcasting" : "Stopped") : "…"}
           </StatusPill>
           <Toggle checked={hs?.running ?? false} loading={busy} onChange={toggle} label="Hotspot" />
+        </div>
+      </Card>
+    </motion.div>
+  );
+}
+
+/* ------------------------------ Ad blocking ---------------------------- */
+
+function AdblockPanel() {
+  const toast = useToast();
+  const { data, refresh } = usePolling(api.wifi.adblock, 0);
+  const [busy, setBusy] = useState(false);
+  const enabled = data?.enabled ?? false;
+
+  // Enabling downloads a blocklist and reloads dnsmasq, so this can take a few
+  // seconds — the Toggle spins until the server confirms the new state.
+  async function toggle(v: boolean) {
+    setBusy(true);
+    try {
+      await api.wifi.setAdblock(v);
+      toast.success(v ? "Ad blocking on" : "Ad blocking off");
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Action failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <motion.div variants={rise} className="h-full">
+      <Card className="flex h-full flex-col">
+        <CardHeader
+          icon={<IconShieldBlock />}
+          title="Ad blocking"
+          subtitle="Ads & trackers, network-wide"
+          action={<Link to="/hotspot" className="text-xs text-muted transition-colors hover:text-fg">Details →</Link>}
+        />
+        <div className="mt-auto flex items-center justify-between">
+          <StatusPill tone={enabled ? "good" : "muted"}>
+            {data ? (enabled ? "On" : "Off") : "…"}
+          </StatusPill>
+          <Toggle checked={enabled} loading={busy} onChange={toggle} label="Ad blocking" />
         </div>
       </Card>
     </motion.div>

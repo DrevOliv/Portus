@@ -113,7 +113,21 @@ func run() error {
 	if manifestURL == "" {
 		manifestURL = updateURL
 	}
-	updSvc := updates.New(sysops.Exec{}, log, version, manifestURL)
+	// Refreshing the DNS adblock list rides along on the update cadence. The
+	// closure no-ops unless adblock is enabled and the list has gone stale (HaGeZi
+	// rebuilds daily; a weekly refresh keeps a router current without hammering the
+	// mirror), so the background loop can call it every cycle.
+	refreshBlocklist := func(ctx context.Context) error {
+		cfg := store.Get()
+		if !cfg.Adblock.Enabled {
+			return nil
+		}
+		if age, ok := ap.BlocklistAge(); ok && age < 7*24*time.Hour {
+			return nil
+		}
+		return ap.RefreshBlocklist(ctx, cfg.Wifi.ApIface)
+	}
+	updSvc := updates.New(sysops.Exec{}, log, version, manifestURL, refreshBlocklist)
 	go updSvc.RunBackgroundChecks(ctx) // refresh the update badge/banner on a schedule
 
 	srv := api.New(log, store, wifiBackend, ap, sys, ts, jobMgr, storageSvc, sshKeys, updSvc)
@@ -207,7 +221,7 @@ func startSetupHotspot(ctx context.Context, ap *apnet.Manager, nm wifi.Backend, 
 		ApSSID:     setupSSID,
 		ApPassword: "", // open network — no passphrase for first-boot setup
 		Country:    regCountry,
-	})
+	}, false) // no adblocking on the throwaway setup hotspot
 }
 
 // detectCountry reads the kernel's current wireless regulatory domain via

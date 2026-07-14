@@ -175,7 +175,7 @@ func (s *Server) handleSetupSubmit() http.HandlerFunc {
 		// Bring the access point up from the saved config.
 		applyCtx, applyCancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer applyCancel()
-		if err := s.ap.ApplyAP(applyCtx, newCfg.Wifi); err != nil {
+		if err := s.ap.ApplyAP(applyCtx, newCfg.Wifi, newCfg.Adblock.Enabled); err != nil {
 			// Config is saved; report the AP problem but don't undo setup.
 			s.log.Error("bringing up AP during setup failed", "err", err)
 		}

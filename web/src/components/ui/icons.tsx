@@ -50,6 +50,15 @@ export const IconShield = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
+// Shield with a "block" slash — DNS ad/tracker blocking (distinct from the
+// check-mark IconShield used for Tailscale).
+export const IconShieldBlock = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" />
+    <path d="M9.5 14.5l5-5" />
+  </Icon>
+);
+
 export const IconSync = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <path d="M4 12a8 8 0 0 1 13.5-5.8L20 8" />

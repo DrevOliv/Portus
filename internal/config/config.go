@@ -12,9 +12,19 @@ type Config struct {
 	// true once the user finishes configuring the device.
 	SetupComplete bool `json:"setup_complete"`
 
-	Auth  Auth  `json:"auth"`
-	Wifi  Wifi  `json:"wifi"`
-	Rsync Rsync `json:"rsync"`
+	Auth    Auth    `json:"auth"`
+	Wifi    Wifi    `json:"wifi"`
+	Rsync   Rsync   `json:"rsync"`
+	Adblock Adblock `json:"adblock"`
+}
+
+// Adblock is the DNS-level ad/tracker blocking served to AP clients. When
+// enabled, the daemon feeds dnsmasq a curated blocklist (HaGeZi's "Normal"
+// list, in native dnsmasq format) so blocked domains resolve to NXDOMAIN for
+// every device on the hotspot — no per-client configuration needed. Disabled by
+// default; the list is downloaded on first enable and refreshed by the updater.
+type Adblock struct {
+	Enabled bool `json:"enabled"`
 }
 
 // Rsync is the persistent "rsync settings": the flags, bandwidth cap, and
