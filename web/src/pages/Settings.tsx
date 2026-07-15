@@ -289,9 +289,8 @@ function BackupServerCard() {
   const [bwlimit, setBwlimit] = useState("");
   const [flagsText, setFlagsText] = useState("");
   const [advanced, setAdvanced] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [seeded, setSeeded] = useState(false);
-  const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ reachable: boolean; detail?: string } | null>(null);
 
   useEffect(() => {
@@ -321,33 +320,26 @@ function BackupServerCard() {
     setTestResult(null);
   }, [host, user, port]);
 
-  async function save() {
-    setSaving(true);
-    try {
-      const next: RsyncSettings = {
-        flags,
-        bwlimit: bwlimit.trim(),
-        server: { host: host.trim(), user: user.trim(), port: Number(port) || 22 },
-      };
-      await api.sync.setSettings(next);
-      toast.success("Backup server saved");
-      await refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not save settings");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function test() {
-    setTesting(true);
+  // One action: verify the server is reachable, and persist only if it is — so a
+  // saved backup server is always one we've actually connected to. A failed test
+  // shows why and changes nothing. The bandwidth limit and rsync flags ride along
+  // on the same save once the connection checks out.
+  async function testAndSave() {
+    setBusy(true);
     setTestResult(null);
     try {
-      setTestResult(await api.sync.testServer({ host: host.trim(), user: user.trim(), port: Number(port) || 22 }));
+      const server = { host: host.trim(), user: user.trim(), port: Number(port) || 22 };
+      const result = await api.sync.testServer(server);
+      setTestResult(result);
+      if (!result.reachable) return; // connection bad → don't save
+      const next: RsyncSettings = { flags, bwlimit: bwlimit.trim(), server };
+      await api.sync.setSettings(next);
+      toast.success("Server tested and saved");
+      await refresh();
     } catch (e) {
-      setTestResult({ reachable: false, detail: e instanceof Error ? e.message : "Test failed" });
+      setTestResult({ reachable: false, detail: e instanceof Error ? e.message : "Failed" });
     } finally {
-      setTesting(false);
+      setBusy(false);
     }
   }
 
@@ -402,16 +394,18 @@ function BackupServerCard() {
             </AnimatePresence>
           </div>
 
-          <TestResult result={testResult} testing={testing} dirty={dirty} />
+          <TestResult result={testResult} testing={busy} />
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <UnsavedBadge show={dirty} />
-            <div className="flex gap-2">
-              <Button variant="secondary" onClick={test} loading={testing} disabled={!host.trim() || !user.trim()}>
-                Test connection
-              </Button>
-              <Button onClick={save} loading={saving} disabled={!dirty}>Save backup server</Button>
-            </div>
+            <Button
+              onClick={testAndSave}
+              loading={busy}
+              disabled={!dirty || !host.trim() || !user.trim()}
+              title={!host.trim() || !user.trim() ? "Enter the server host and user first" : undefined}
+            >
+              Test &amp; save
+            </Button>
           </div>
         </div>
       )}
@@ -444,7 +438,7 @@ function KeyAuthBox() {
           <p className="text-sm font-medium text-fg">Authorize this router</p>
           <p className="mt-0.5 text-sm text-muted">
             Backups sign in with an SSH key (no password is stored). Add this router's public key to your server's
-            authorized keys, then use “Test connection”.
+            authorized keys, then use “Test &amp; save”.
           </p>
         </div>
         <Button variant="secondary" onClick={copy} disabled={!key}>
@@ -465,9 +459,10 @@ function KeyAuthBox() {
   );
 }
 
-// TestResult shows the outcome of a "Test connection" check inline: green when
-// the server answered, red with the reason when it didn't.
-function TestResult({ result, testing, dirty }: { result: { reachable: boolean; detail?: string } | null; testing: boolean; dirty: boolean }) {
+// TestResult shows the outcome of the "Test & save" check inline: green when the
+// server answered (and was therefore saved), red with the reason when it didn't
+// (in which case nothing was saved).
+function TestResult({ result, testing }: { result: { reachable: boolean; detail?: string } | null; testing: boolean }) {
   if (testing || !result) return null;
   return (
     <div
@@ -478,9 +473,8 @@ function TestResult({ result, testing, dirty }: { result: { reachable: boolean; 
     >
       {result.reachable ? <IconCheck className="mt-0.5 size-4 shrink-0" /> : <IconX className="mt-0.5 size-4 shrink-0" />}
       <div className="min-w-0">
-        <p className="font-medium">{result.reachable ? "Server reachable" : "Could not reach the server"}</p>
+        <p className="font-medium">{result.reachable ? "Server reachable — saved" : "Could not reach the server"}</p>
         {!result.reachable && result.detail && <p className="mt-0.5 break-words text-xs opacity-90">{result.detail}</p>}
-        {result.reachable && dirty && <p className="mt-0.5 text-xs opacity-90">Tested the current values — remember to save.</p>}
       </div>
     </div>
   );
